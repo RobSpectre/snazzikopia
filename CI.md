@@ -3,7 +3,7 @@
 | Workflow | Trigger | Machines | Output |
 | --- | --- | --- | --- |
 | [Source checks](https://github.com/RobSpectre/snazzikopia/actions/workflows/checks.yml) | Push, pull request or manual run | GitHub-hosted Ubuntu, Windows and macOS | Per-platform test results, Linux bake comparison |
-| [Unreal Shipping](https://github.com/RobSpectre/snazzikopia/actions/workflows/package.yml) | Manual run from `main` in the original repository | Hosted checks first, then one isolated UE 5.5 runner per selected platform | Downloadable game archives for seven days |
+| [Unreal Shipping](https://github.com/RobSpectre/snazzikopia/actions/workflows/package.yml) | Manual run from `main` in the original repository | Hosted checks first, then one isolated UE 5.5 runner per selected platform | Seven-day artifacts and an optional public GitHub Release |
 
 A green source check confirms content, standalone gameplay code, tooling and simulated packaging layouts. Confirm native compilation, cooking and packaging in the Shipping job. Each platform still needs an on-device playtest before release. See [BUILD.md](BUILD.md) for local setup and [AGENTS.md](AGENTS.md) for the code map and handoff.
 
@@ -19,39 +19,79 @@ git diff --quiet -- Content/Data/City.json
 
 Use `python3` if needed locally. The first command verifies the source inventory, runs Node and Python tests and compiles and runs the standalone C++ cases. Four C++ cases have Node harnesses. Windows can skip symlink tests. The last two commands regenerate the city and check for differences, so use a clean checkout. If they detect stale data, review the source and media inventory before committing the new bake.
 
-## Provision a Shipping host
+## Ship from a reviewed commit
 
-The workflows do not install or redistribute Unreal Engine. Each selected platform needs a matching online runner. With no matching runner, the job stays queued. You can also run the same build directly in a fresh local clone.
+The controller is the operator's terminal with Git, Python 3.9+ and a current `gh` logged in as the repository owner. It must have permission to dispatch workflows and administer this repository's runners. Start in a trusted checkout on the same commit as GitHub's `main`. Review workflow and runner changes before invoking them. Uncommitted edits stay local.
 
-This repository is public. Follow [GitHub's runner security guidance](https://docs.github.com/en/actions/reference/security/secure-use). Use an isolated, disposable, single-job VM for each build, with no access to developer home folders, internal services, signing keys or other secrets. Keep the engine in a licensed image. Review workflow changes and the exact commit before assigning a runner. Never route pull requests to these machines. Labels select hosts and provide no security boundary. If isolation is unavailable, use the local build procedure.
-
-1. Install UE 5.5 with the editor, AutomationTool and target SDK as described in [BUILD.md](BUILD.md). Provide a writable engine and cache for the build user. Use a short work path with ample space. Check that `python` invokes Python 3.9+ and that Git is on PATH.
-2. Set `UE_ROOT` in the runner process environment to the installation directory containing `Engine/`. Restart the runner after changes. Test from the runner account. Run `python tools/native.py prepare` in a scratch checkout to verify toolchain and asset import.
-3. In **Settings → Actions → Runners**, use GitHub's registration instructions for the actual host. Use a current runner configured for a single job with `--ephemeral`, retain `self-hosted` and add the two custom labels in the table. Destroy the VM after the job. Keep registration tokens outside the project.
-4. Confirm **Settings → Actions → General** permits the pinned GitHub actions in the two workflows. Both request read-only repository access. The jobs use a fresh checkout with no saved Git credentials.
-
-| Target | Host toolchain | Custom labels | File in Dist/ci |
-| --- | --- | --- | --- |
-| Windows | x64, VS 2022 C++ and Windows SDK | `ue-5.5`, `snazzikopia-Windows` | `Snazzikopia-Windows.zip` |
-| Mac | Apple silicon, full Xcode | `ue-5.5`, `snazzikopia-Mac` | `Snazzikopia-Mac.tar.gz` |
-| Linux | x86-64, UE Linux clang toolchain | `ue-5.5`, `snazzikopia-Linux` | `Snazzikopia-Linux.tar.gz` |
-
-## Build and verify a game
-
-Use [Run workflow](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow) under **Actions → Unreal Shipping**, choose `main` and select one target or `All`. Enable compact mode to reduce parallel compilation. The equivalent GitHub CLI commands from a clone are below.
+For an isolated Linux build, set `UE_ROOT` to the directory containing `Engine/` and run the following. Omit `--tag` for a test build with only a seven-day Actions artifact. Use an unused version for every publication.
 
 ```sh
-gh workflow run package.yml --ref main -f platform=All -f compact=true
-gh run list --workflow package.yml
-gh run watch RUN_ID
-gh run download RUN_ID --dir Dist/download
+export UE_ROOT="$HOME/UnrealEngine"
+python3 -B tools/ue_runner.py --dispatch --tag v0.1.1-linux
 ```
 
-Replace `RUN_ID` with the ID printed by the list command. Each artifact name contains the target and commit SHA. For a local build set `UE_ROOT` first, then run `python tools/ci_package.py --compact`. The script selects the current host. It refuses to replace an existing platform folder or archive. Preserve earlier builds and use a clean clone for retries.
+For a prepared Windows or Apple silicon host, use its verified SSH alias. The controller checks the remote installation before dispatching. The worker receives the short-lived runner configuration over SSH. Keep GitHub credentials on the controller.
 
-The wrapper calls `tools/native.py package`, validates the launcher, executable and Pak/IoStore files and includes [the player guide](PLAY.md) as the archive README. It omits debug output, saves and logs. The workflow uploads only the selected archive. It does not create a public Release, sign Windows executables or notarize Mac apps.
+```sh
+python3 -B tools/ue_runner.py --dispatch --target Windows --ssh windows-builder --tag v0.1.1-windows
+python3 -B tools/ue_runner.py --dispatch --target Mac --ssh mac-builder --tag v0.1.1-mac
+```
 
-Extract the downloaded artifact and its inner archive. On Unix use `tar -xzf` on the tarball to keep file modes and framework links. Keep the extracted folder intact. Launch `Snazzikopia.exe`, the Mac app or `Snazzikopia.sh`. Test a fresh save, spoken dialogue, audio, travel, driving, co-op building and relaunch per [the playtest checklist](BUILD.md#check-the-game-in-unreal). Record OS, hardware, commit, archive checksum and unresolved issues.
+Each command starts a compact build, waits for all three hosted checks, launches one runner, then watches the workflow through publication. Keep the terminal open. The helper checks the repository, workflow, owner, branch, commit, target and run attempt before creating a [just-in-time runner](https://docs.github.com/en/actions/reference/security/secure-use#using-just-in-time-runners). It checks the downloaded runner against the digest from [GitHub's runner API](https://docs.github.com/en/rest/actions/self-hosted-runners). A job consumes one registration. Zero online runners between builds is expected.
+
+### Prepare the hosts
+
+This repository is public. Never give a pull request access to a machine with an engine, signing credentials or private files. Prefer disposable, isolated VMs without access to internal services or developer accounts. Review [GitHub's security guidance](https://docs.github.com/en/actions/reference/security/secure-use). Labels select jobs and provide no security boundary. Destroy disposable VMs after use. The workflows do not provision paid machines, install Unreal or upload engine installations.
+
+| Target | Build host | Download |
+| --- | --- | --- |
+| Windows | x64, Visual Studio 2022 C++ and Windows SDK | `Snazzikopia-Windows.zip` |
+| Mac | Apple silicon and full Xcode | `Snazzikopia-Mac.tar.gz` |
+| Linux | x86-64, UE Linux clang toolchain | `Snazzikopia-Linux.tar.gz` |
+
+Install a licensed UE 5.5 editor with AutomationTool, the platform SDK and the plugins listed in the project file. See [BUILD.md](BUILD.md) for versions. Provide ample workspace for compilation, shader and asset caches, the stage and final archive. The source-check images have no configured Unreal installation. In particular, the [standard hosted Mac](https://docs.github.com/en/actions/reference/runners/github-hosted-runners#standard-github-hosted-runners-for-public-repositories) lists 14 GB of storage. Use a dedicated Mac build image with room for Unreal, Xcode and the cook.
+
+**Linux.** The controller launches the runner inside Bubblewrap. Use a recent `bwrap` supporting unprivileged namespaces and `--overlay`, a local filesystem that supports overlayfs, a merged `/usr`, Python 3, tar, Git, CA certificates and Unreal's system libraries. Keep the installation free of personal files. A fresh home, temporary files, workspace and engine overlay go in a temporary directory under `Dist/`. The sandbox receives no personal home directory, SSH agent or inherited credentials. Its network namespace uses an HTTPS proxy restricted to GitHub and Azure artifact storage. This is process isolation on a shared kernel. A dedicated VM adds a separate kernel boundary. No root access or system-wide runner service is needed.
+
+**Windows and Mac.** On the isolated worker, install Git and Python 3.9+ as `python` on PATH. Configure `UE_ROOT` and make the engine writable by the build account. Ensure the SSH login sees these settings. On macOS, launch Xcode once and select the developer tools. On Windows use a short home path and enable long paths for deep Unreal trees. From the worker account's home directory, clone the public bootstrap code, then test the host. Use `Mac` in the last command on Apple silicon.
+
+```sh
+git clone --depth 1 https://github.com/RobSpectre/snazzikopia.git snazzikopia
+python snazzikopia/tools/ue_runner.py --check Windows
+```
+
+Provision key-based SSH for the dedicated account. Verify the host fingerprint through a trusted channel and configure a local SSH alias. The helper uses strict host verification and disables agent forwarding. Each remote worker downloads its own runner, checks the package digest and removes the temporary runner directory on exit. The actual game is checked out by Actions at the run SHA. These remote hosts must supply their own isolation.
+
+### All platforms in one release
+
+In [Actions → Unreal Shipping](https://github.com/RobSpectre/snazzikopia/actions/workflows/package.yml), run from `main` as the owner and select `All` only when all three hosts are ready. Set a new tag such as `v0.2.0` to publish. Once the checks pass and packaging jobs queue, replace `RUN_ID` below with the same numeric run ID in three terminals. The same commands let you connect to a single queued job or recover from an interrupted dispatch.
+
+```sh
+python3 -B tools/ue_runner.py RUN_ID
+python3 -B tools/ue_runner.py RUN_ID --target Windows --ssh windows-builder
+python3 -B tools/ue_runner.py RUN_ID --target Mac --ssh mac-builder
+gh run watch RUN_ID
+```
+
+The label is `snazzikopia-PLATFORM-RUN_ID-ATTEMPT` alongside `self-hosted` and `ue-5.5`. A rerun needs a fresh registration. If no worker connects, cancel the queued run or start the corresponding helper. If the controller times out before a job queues, inspect the source checks and resume with the same ID. For a canceled setup, check **Settings → Actions → Runners** for an unused offline registration before retrying.
+
+### Publication and verification
+
+Only the final hosted job has repository write access. It runs after every selected build succeeds, downloads the artifacts from that run, checks archive integrity, generates `SHA256SUMS` and creates a [GitHub Release](https://github.com/RobSpectre/snazzikopia/releases) at the built SHA. A tag must look like `v1.2.3` or `v1.2.3-linux`. Existing releases are never overwritten. The publication step does not sign or notarize the games. Review the release assets, verify the selected archive against its checksum and test on actual hardware.
+
+```sh
+gh release download VERSION --dir Dist/download
+cd Dist/download
+sha256sum -c SHA256SUMS
+```
+
+Replace `VERSION` with the release tag. On Mac use `shasum -a 256 -c SHA256SUMS`. On Windows compare `Get-FileHash .\Snazzikopia-Windows.zip -Algorithm SHA256` to the Windows line in the checksum file. For an untagged workflow use `gh run download RUN_ID --dir Dist/download`.
+
+For a local build set `UE_ROOT` first, then run `python tools/ci_package.py --compact`. The script selects the current host and writes to `Dist/ci`. It refuses to replace an existing platform folder or archive. Preserve earlier builds and use a clean clone for retries.
+
+The wrapper calls `tools/native.py package`, validates the launcher, executable and Pak/IoStore files and includes [the player guide](PLAY.md) as the archive README. It omits debug output, saves and logs. Only the selected game archives and their checksums are published as release assets.
+
+Extract the game archive. If using a browser download from Actions, first unpack its outer ZIP. On Unix use `tar -xzf` on the tarball to keep file modes and framework links. Keep the extracted folder intact. Launch `Snazzikopia.exe`, the Mac app or `Snazzikopia.sh`. Test a fresh save, spoken dialogue, audio, travel, driving, co-op building and relaunch per [the playtest checklist](BUILD.md#check-the-game-in-unreal). Record OS, hardware, commit, archive checksum and unresolved issues.
 
 ### Smoke-test the extracted Linux game
 

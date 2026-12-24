@@ -8,7 +8,7 @@ Fleur has been sitting on the itinerary. Molly knows where the tickets are. **Sn
 
 [Fleur](Previews/Fleur.png) carries a sealed love letter across the snow to Snazzica. After she reads it, the camera pulls back over New York and returns to the tree. The illustrated ticket appears on the left while the scene stays live. The [controller view](Previews/title-controller.png) and the ticket are stills from Unreal. Date Night follows scripted inputs in the running game, with music and effects synced separately.
 
-**Already have a download?** [Launch the packaged game](PLAY.md) on Windows, macOS or Linux.
+[Download game builds](https://github.com/RobSpectre/snazzikopia/releases) · [Launch the packaged game](PLAY.md) on Windows, macOS or Linux.
 
 ## Build and contribute
 
