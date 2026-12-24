@@ -1,0 +1,146 @@
+[
+  {
+    "asset": "music_city",
+    "title": "Two Seats on the Same Side",
+    "take": "A",
+    "seconds": 129.36
+  },
+  {
+    "asset": "music_city_b",
+    "title": "Two Seats on the Same Side",
+    "take": "B",
+    "seconds": 142.36
+  },
+  {
+    "asset": "music_bowery",
+    "title": "Last Train to the Boardwalk",
+    "take": "A",
+    "seconds": 90.0
+  },
+  {
+    "asset": "music_bowery_b",
+    "title": "Last Train to the Boardwalk",
+    "take": "B",
+    "seconds": 96.76
+  },
+  {
+    "asset": "music_irving",
+    "title": "Tin Foil Crown",
+    "take": "A",
+    "seconds": 58.64
+  },
+  {
+    "asset": "music_irving_b",
+    "title": "Tin Foil Crown",
+    "take": "B",
+    "seconds": 101.6
+  },
+  {
+    "asset": "music_townhall",
+    "title": "Twenty Four Tiny Doors",
+    "take": "A",
+    "seconds": 78.8
+  },
+  {
+    "asset": "music_townhall_b",
+    "title": "Twenty Four Tiny Doors",
+    "take": "B",
+    "seconds": 78.84
+  },
+  {
+    "asset": "music_lpr",
+    "title": "Odd Socks in the Village",
+    "take": "A",
+    "seconds": 100.0
+  },
+  {
+    "asset": "music_lpr_b",
+    "title": "Odd Socks in the Village",
+    "take": "B",
+    "seconds": 82.8
+  },
+  {
+    "asset": "music_terminal5",
+    "title": "Midnight Freight Elevator",
+    "take": "A",
+    "seconds": 132.8
+  },
+  {
+    "asset": "music_terminal5_b",
+    "title": "Midnight Freight Elevator",
+    "take": "B",
+    "seconds": 100.0
+  },
+  {
+    "asset": "music_carnegie",
+    "title": "Carnegie in Snow",
+    "take": "A",
+    "seconds": 101.6
+  },
+  {
+    "asset": "music_carnegie_b",
+    "title": "Carnegie in Snow",
+    "take": "B",
+    "seconds": 98.12
+  },
+  {
+    "asset": "music_golf",
+    "title": "Putter on the Throne",
+    "take": "A",
+    "seconds": 65.48
+  },
+  {
+    "asset": "music_golf_b",
+    "title": "Putter on the Throne",
+    "take": "B",
+    "seconds": 51.96
+  },
+  {
+    "asset": "music_marathon",
+    "title": "Five Boroughs at a Run",
+    "take": "A",
+    "seconds": 88.0
+  },
+  {
+    "asset": "music_marathon_b",
+    "title": "Five Boroughs at a Run",
+    "take": "B",
+    "seconds": 70.56
+  },
+  {
+    "asset": "music_coney",
+    "title": "Gulls After Closing",
+    "take": "A",
+    "seconds": 102.8
+  },
+  {
+    "asset": "music_coney_b",
+    "title": "Gulls After Closing",
+    "take": "B",
+    "seconds": 82.0
+  },
+  {
+    "asset": "music_date",
+    "title": "The Capacious Handpurse",
+    "take": "A",
+    "seconds": 81.6
+  },
+  {
+    "asset": "music_date_b",
+    "title": "The Capacious Handpurse",
+    "take": "B",
+    "seconds": 70.96
+  },
+  {
+    "asset": "music_finale",
+    "title": "Two of Cups",
+    "take": "A",
+    "seconds": 64.72
+  },
+  {
+    "asset": "music_finale_b",
+    "title": "Two of Cups",
+    "take": "B",
+    "seconds": 64.4
+  }
+]

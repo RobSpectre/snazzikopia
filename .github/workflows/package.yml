@@ -1,0 +1,47 @@
+name: Unreal Shipping
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Target host
+        type: choice
+        options: [All, Windows, Mac, Linux]
+        default: All
+        required: true
+      compact:
+        description: Limit compiler and shader workers
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    if: github.ref == 'refs/heads/main' && !github.event.repository.fork
+    uses: ./.github/workflows/checks.yml
+
+  shipping:
+    needs: checks
+    name: Package ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: ${{ fromJSON(inputs.platform == 'Windows' && '["Windows"]' || inputs.platform == 'Mac' && '["Mac"]' || inputs.platform == 'Linux' && '["Linux"]' || '["Windows","Mac","Linux"]') }}
+    runs-on: [self-hosted, ue-5.5, "snazzikopia-${{ matrix.platform }}"]
+    timeout-minutes: 180
+    concurrency: snazzikopia-shipping-${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build, cook and validate the native game
+        run: python tools/ci_package.py ${{ inputs.compact && '--compact' || '' }}
+      - name: Upload only the game archive
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Snazzikopia-${{ matrix.platform }}-${{ github.sha }}
+          path: Dist/ci/Snazzikopia-${{ matrix.platform }}${{ matrix.platform == 'Windows' && '.zip' || '.tar.gz' }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
