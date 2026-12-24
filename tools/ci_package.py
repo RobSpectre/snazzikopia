@@ -1,5 +1,6 @@
 """Build and archive the host's Shipping game from a fresh CI checkout."""
 import argparse
+import json
 import os
 from pathlib import Path
 import platform
@@ -151,12 +152,33 @@ def package(compact=False):
     return output
 
 
+def preflight(target, root):
+    """Fail before cooking if a runner was assigned to the wrong host or engine."""
+    if target not in HOSTS.values() or HOSTS.get(platform.system()) != target:
+        raise ValueError(f"Expected a {target} host, got {platform.system()}")
+    if not root:
+        raise ValueError("Set UE_ROOT to the Unreal Engine 5.5 installation")
+    engine = Path(root).expanduser() / "Engine"
+    version = json.loads((engine / "Build/Build.version").read_text(encoding="utf-8-sig"))
+    if (version["MajorVersion"], version["MinorVersion"]) != (5, 5):
+        raise ValueError("Expected Unreal Engine 5.5")
+    from native import host_tools
+    for tool in host_tools(platform.system(), engine)[1:]:
+        if not tool.is_file():
+            raise ValueError(f"Missing build tool {tool}")
+    print(f"{target} with Unreal 5.5.{version['PatchVersion']}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--compact", action="store_true", help="Limit native build workers")
+    parser.add_argument("--preflight", action="store_true", help="Verify TARGET and UE_ROOT only")
     args = parser.parse_args()
     try:
-        print(package(args.compact))
+        if args.preflight:
+            preflight(os.environ.get("TARGET"), os.environ.get("UE_ROOT"))
+        else:
+            print(package(args.compact))
     except (OSError, RuntimeError, ValueError, subprocess.CalledProcessError, tarfile.TarError) as exc:
         print(f"CI package failed. {exc}", file=sys.stderr)
         return 1

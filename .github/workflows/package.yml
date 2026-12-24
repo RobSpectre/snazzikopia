@@ -8,6 +8,10 @@ on:
         options: [All, Windows, Mac, Linux]
         default: All
         required: true
+      tag:
+        description: Optional new release tag, e.g. v0.1.0-linux (empty keeps artifacts only)
+        type: string
+        required: false
       compact:
         description: Limit compiler and shader workers
         type: boolean
@@ -18,7 +22,7 @@ permissions:
 
 jobs:
   checks:
-    if: github.ref == 'refs/heads/main' && !github.event.repository.fork
+    if: github.ref == 'refs/heads/main' && github.repository == 'RobSpectre/snazzikopia' && github.actor == github.repository_owner
     uses: ./.github/workflows/checks.yml
 
   shipping:
@@ -28,13 +32,17 @@ jobs:
       fail-fast: false
       matrix:
         platform: ${{ fromJSON(inputs.platform == 'Windows' && '["Windows"]' || inputs.platform == 'Mac' && '["Mac"]' || inputs.platform == 'Linux' && '["Linux"]' || '["Windows","Mac","Linux"]') }}
-    runs-on: [self-hosted, ue-5.5, "snazzikopia-${{ matrix.platform }}"]
+    runs-on: [self-hosted, ue-5.5, "snazzikopia-${{ matrix.platform }}-${{ github.run_id }}-${{ github.run_attempt }}"]
     timeout-minutes: 180
     concurrency: snazzikopia-shipping-${{ matrix.platform }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Verify the native target
+        env:
+          TARGET: ${{ matrix.platform }}
+        run: python tools/ci_package.py --preflight
       - name: Build, cook and validate the native game
         run: python tools/ci_package.py ${{ inputs.compact && '--compact' || '' }}
       - name: Upload only the game archive
@@ -45,3 +53,57 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
+
+  release:
+    if: inputs.tag != ''
+    needs: shipping
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    concurrency: snazzikopia-release
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: Snazzikopia-*-${{ github.sha }}
+          path: games
+          merge-multiple: true
+          digest-mismatch: error
+      - name: Publish verified packages from this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+          PLATFORM: ${{ inputs.platform }}
+        working-directory: games
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || {
+            echo "::error::Expected a version tag such as v0.1.0-linux"
+            exit 1
+          }
+          files=()
+          for target in Windows Mac Linux; do
+            if [[ "$PLATFORM" != All && "$target" != "$PLATFORM" ]]; then continue; fi
+            name="Snazzikopia-$target"
+            if [[ "$target" == Windows ]]; then
+              file="$name.zip"
+              unzip -tq "$file"
+            else
+              file="$name.tar.gz"
+              gzip -t "$file"
+            fi
+            [[ -s "$file" && ! -L "$file" ]]
+            files+=("$file")
+          done
+          sha256sum "${files[@]}" > SHA256SUMS
+          cat > notes.md <<EOF
+          Download the game archive for your platform below and extract the whole folder. GitHub's source archives require Unreal Engine to build.
+
+          [Launch instructions and controls](https://github.com/$GH_REPO/blob/$GITHUB_SHA/PLAY.md) · [Build run](https://github.com/$GH_REPO/actions/runs/$GITHUB_RUN_ID)
+
+          These builds have no publisher signing or Apple notarization. SHA256SUMS lists the game downloads for this release.
+          EOF
+          gh release create "$TAG" "${files[@]}" SHA256SUMS --target "$GITHUB_SHA" \
+            --title "Snazzikopia $TAG · $PLATFORM" --notes-file notes.md
