@@ -96,7 +96,7 @@ def validate(entries, host):
 def archive(entries, output, host):
     prefix = "Snazzikopia-" + host
     if host == "Windows":
-        with zipfile.ZipFile(output, "x", compression=zipfile.ZIP_DEFLATED) as bundle:
+        with zipfile.ZipFile(output, "x", compression=zipfile.ZIP_DEFLATED, compresslevel=3) as bundle:
             for name, source in entries.items():
                 bundle.write(source, (Path(prefix) / name).as_posix())
     else:
@@ -105,7 +105,7 @@ def archive(entries, output, host):
             info.uname = info.gname = ""
             return info
 
-        with tarfile.open(output, "x:gz", dereference=False) as bundle:
+        with tarfile.open(output, "x:gz", compresslevel=3, dereference=False) as bundle:
             for name, source in entries.items():
                 bundle.add(source, (Path(prefix) / name).as_posix(), recursive=False, filter=anonymize)
 
@@ -128,6 +128,9 @@ def package(compact=False):
         if os.path.lexists(path):
             raise ValueError(f"Refusing to reuse {path}. Run in a fresh checkout.")
 
+    readme = ROOT / "PLAY.md"
+    if not readme.is_file() or linked(readme):
+        raise ValueError("Expected a local PLAY.md")
     cmd = [sys.executable, str(ROOT / "tools/native.py"), "package"]
     if compact:
         cmd.append("--compact")
@@ -136,9 +139,6 @@ def package(compact=False):
         raise ValueError(f"Missing native package directory: {stage}")
     entries = runtime_files(stage, host)
     validate(entries, host)
-    readme = ROOT / "README.md"
-    if linked(readme) or not readme.is_file():
-        raise ValueError("Expected a local README.md")
     entries[Path("README.md")] = readme
     # Publish only a complete archive. An existing artifact is never replaced.
     with tempfile.TemporaryDirectory(dir=output.parent) as temp:

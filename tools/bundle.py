@@ -18,7 +18,8 @@ TYPE_FILES = {
     "Content/Data/Type/barlowcondensed-OFL.txt",
     "Content/Data/Type/ibmplexmono-IBMPlexMono-Medium.ttf", "Content/Data/Type/ibmplexmono-OFL.txt",
 }
-REQUIRED = TOP | ICONS | TYPE_FILES | {"Content/Data/Art/TwoTickets.png", "Content/Data/Art/LoveNote.png",
+REQUIRED = TOP | ICONS | TYPE_FILES | {"PLAY.md", "tools/ci_package.py",
+                         "Content/Data/Art/TwoTickets.png", "Content/Data/Art/LoveNote.png",
                          CITY, "tools/native.py", "tools/prepare.py", "Config/DefaultGame.ini",
                          "Source/Snazzikopia/Snazzikopia.Build.cs", "Source/Snazzikopia.Target.cs",
                          "Source/SnazzikopiaEditor.Target.cs"}

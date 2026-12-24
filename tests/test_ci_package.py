@@ -19,7 +19,7 @@ class PackageTests(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name).resolve()
         self.dist = self.root / "Dist"
-        self.write(self.root / "README.md")
+        self.write(self.root / "PLAY.md")
         self.write(self.dist / "unrelated.txt")
         self.write(self.dist / "native-tmp/scratch")
         for context in (patch.object(ci, "ROOT", self.root),
@@ -82,6 +82,13 @@ class PackageTests(unittest.TestCase):
                 if os.name != "nt" and name.endswith(".sh"):
                     self.assertTrue(member.mode & 0o111)
         self.assertTrue((self.dist / "unrelated.txt").is_file())
+
+    def test_missing_player_guide(self):
+        (self.root / "PLAY.md").unlink()
+        with self.assertRaisesRegex(ValueError, "PLAY.md"):
+            ci.package()
+        ci.subprocess.run.assert_not_called()
+        self.assertFalse(list((self.dist / "ci").iterdir()))
 
     def test_windows(self):
         ci.platform.system.return_value = "Windows"

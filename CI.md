@@ -49,8 +49,25 @@ gh run download RUN_ID --dir Dist/download
 
 Replace `RUN_ID` with the ID printed by the list command. Each artifact name contains the target and commit SHA. For a local build set `UE_ROOT` first, then run `python tools/ci_package.py --compact`. The script selects the current host. It refuses to replace an existing platform folder or archive. Preserve earlier builds and use a clean clone for retries.
 
-The wrapper calls `tools/native.py package`, validates the launcher, executable and Pak/IoStore files and adds the README. It omits debug output, saves and logs. The workflow uploads only the selected archive. It does not create a public Release, sign Windows executables or notarize Mac apps.
+The wrapper calls `tools/native.py package`, validates the launcher, executable and Pak/IoStore files and includes [the player guide](PLAY.md) as the archive README. It omits debug output, saves and logs. The workflow uploads only the selected archive. It does not create a public Release, sign Windows executables or notarize Mac apps.
 
 Extract the downloaded artifact and its inner archive. On Unix use `tar -xzf` on the tarball to keep file modes and framework links. Keep the extracted folder intact. Launch `Snazzikopia.exe`, the Mac app or `Snazzikopia.sh`. Test a fresh save, spoken dialogue, audio, travel, driving, co-op building and relaunch per [the playtest checklist](BUILD.md#check-the-game-in-unreal). Record OS, hardware, commit, archive checksum and unresolved issues.
+
+### Smoke-test the extracted Linux game
+
+From inside the extracted `Snazzikopia-Linux` folder on a host with working Vulkan graphics, run the following. The process should exit on its own. The fresh marker proves the gameplay check completed even in a Shipping build with sparse logs.
+
+```sh
+(
+  set -e
+  profile=$(mktemp -d)
+  timeout 180 ./Snazzikopia.sh -SnazSmoke -UserDir="$profile/" -sm5 -RenderOffscreen \
+    -nosound -windowed -ResX=960 -ResY=540 -unattended -nosplash -nocrashreports
+  grep -Fx passed "$profile/Saved/SnazSmoke.ok"
+  test ! -e "$profile/Saved/SaveGames"
+)
+```
+
+### Troubleshooting
 
 For failures, check the first failed step in Actions. Verify the runner labels and process environment for a queued job or missing engine. For compile and cook errors, inspect the first Unreal error and the local AutomationTool log. If archive validation fails after a successful cook, compare the staged tree with `tools/ci_package.py` and add a fixture in `tests/test_ci_package.py` before changing the file rules. Keep raw logs and personal paths out of public artifacts.
