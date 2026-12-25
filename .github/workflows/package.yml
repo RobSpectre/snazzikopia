@@ -8,6 +8,10 @@ on:
         options: [All, Windows, Mac, Linux]
         default: All
         required: true
+      hosted:
+        description: Use private Unreal archives on standard GitHub-hosted machines
+        type: boolean
+        default: false
       tag:
         description: Optional new release tag, e.g. v0.1.0-linux (empty keeps artifacts only)
         type: string
@@ -32,13 +36,29 @@ jobs:
       fail-fast: false
       matrix:
         platform: ${{ fromJSON(inputs.platform == 'Windows' && '["Windows"]' || inputs.platform == 'Mac' && '["Mac"]' || inputs.platform == 'Linux' && '["Linux"]' || '["Windows","Mac","Linux"]') }}
-    runs-on: [self-hosted, ue-5.5, "snazzikopia-${{ matrix.platform }}-${{ github.run_id }}-${{ github.run_attempt }}"]
+    runs-on: >-
+      ${{ inputs.hosted && matrix.platform == 'Windows' && 'windows-2022' ||
+          inputs.hosted && matrix.platform == 'Mac' && 'macos-15' ||
+          inputs.hosted && matrix.platform == 'Linux' && 'ubuntu-22.04' ||
+          fromJSON(format('["self-hosted","ue-5.5","snazzikopia-{0}-{1}-{2}"]', matrix.platform, github.run_id, github.run_attempt)) }}
     timeout-minutes: 180
     concurrency: snazzikopia-shipping-${{ matrix.platform }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Set up hosted Python
+        if: inputs.hosted
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Prepare licensed engine on ephemeral GitHub host
+        if: inputs.hosted
+        env:
+          TARGET: ${{ matrix.platform }}
+          ENGINE_URL: ${{ secrets[format('UE55_{0}_URL', matrix.platform)] }}
+          ENGINE_SHA256: ${{ secrets[format('UE55_{0}_SHA256', matrix.platform)] }}
+        run: python tools/hosted_engine.py
       - name: Verify the native target
         env:
           TARGET: ${{ matrix.platform }}

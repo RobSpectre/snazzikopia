@@ -19,7 +19,28 @@ git diff --quiet -- Content/Data/City.json
 
 Use `python3` if needed locally. The first command verifies the source inventory, runs Node and Python tests and compiles and runs the standalone C++ cases. Four C++ cases have Node harnesses. Windows can skip symlink tests. The last two commands regenerate the city and check for differences, so use a clean checkout. If they detect stale data, review the source and media inventory before committing the new bake.
 
-## Ship from a reviewed commit
+## Build on standard GitHub-hosted machines
+
+This path uses a fresh GitHub machine for each target. It requires a private, licensed installed build of Unreal 5.5 for each selected OS. The public project never contains the engine. The [standard GitHub-hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners#standard-github-hosted-runners-for-public-repositories) are free for public repositories. Private storage and data transfer for large engine downloads may incur separate charges.
+
+1. Prepare a clean installation with the editor, UAT, host toolchain support and precompiled editor modules. Use an installed build specific to the runner architecture. Do not include personal settings, Epic account data, project files or custom signing material. From the folder containing `Engine`, run `tar -czf ../UE55.tar.gz Engine`. Preserve executable modes and relative framework links. Confirm the tarball includes `Engine/Build/Build.version`. Compute its SHA-256 with `sha256sum`, `shasum -a 256` or `Get-FileHash`.
+2. Keep the archive in private storage authorized for this use. Put its short-lived, read-only HTTPS download URL and the 64-digit SHA-256 in **Settings → Secrets and variables → Actions → Repository secrets**. Use the exact names below. Do not paste links into dispatch inputs, public logs, issues or release assets. Renew the link before it expires.
+3. Run **Actions → Unreal Shipping** on `main`, select a platform, enable the hosted option and select compact mode. Leave the tag empty for the first test. Add a fresh tag after validating the build. With `All`, all three archives are required. No local listener or SSH host participates in this mode.
+
+| Platform | GitHub image | URL secret | SHA-256 secret |
+| --- | --- | --- | --- |
+| Windows | `windows-2022` | `UE55_WINDOWS_URL` | `UE55_WINDOWS_SHA256` |
+| Mac | `macos-15` | `UE55_MAC_URL` | `UE55_MAC_SHA256` |
+| Linux | `ubuntu-22.04` | `UE55_LINUX_URL` | `UE55_LINUX_SHA256` |
+
+```sh
+gh workflow run package.yml --ref main -f platform=Windows -f hosted=true -f compact=true
+gh workflow run package.yml --ref main -f platform=All -f hosted=true -f compact=true -f tag=v0.2.0
+```
+
+The hosted checks report current workspace space and compiler versions. Capacity varies by image and run. The machine needs space for both the compressed and extracted engine, with at least 15 GiB free after removing the tarball. The helper verifies the digest before extraction, blocks unsafe archive paths, checks the platform and engine version, and sets `UE_ROOT` for that job. Logs and artifacts exclude the engine archive. If the SDK, disk or memory is insufficient, use the isolated workers below. A successful source check alone does not validate an engine archive.
+
+## Ship from a reviewed commit on self-hosted workers
 
 The controller is the operator's terminal with Git, Python 3.9+ and a current `gh` logged in as the repository owner. It must have permission to dispatch workflows and administer this repository's runners. Start in a trusted checkout on the same commit as GitHub's `main`. Review workflow and runner changes before invoking them. Uncommitted edits stay local.
 
@@ -41,7 +62,7 @@ Each command starts a compact build, waits for all three hosted checks, launches
 
 ### Prepare the hosts
 
-This repository is public. Never give a pull request access to a machine with an engine, signing credentials or private files. Prefer disposable, isolated VMs without access to internal services or developer accounts. Review [GitHub's security guidance](https://docs.github.com/en/actions/reference/security/secure-use). Labels select jobs and provide no security boundary. Destroy disposable VMs after use. The workflows do not provision paid machines, install Unreal or upload engine installations.
+This repository is public. Never give a pull request access to a machine with an engine, signing credentials or private files. Prefer disposable, isolated VMs without access to internal services or developer accounts. Review [GitHub's security guidance](https://docs.github.com/en/actions/reference/security/secure-use). Labels select jobs and provide no security boundary. Destroy disposable VMs after use. The self-hosted path uses the machine's installed Unreal Engine.
 
 | Target | Build host | Download |
 | --- | --- | --- |
@@ -49,7 +70,7 @@ This repository is public. Never give a pull request access to a machine with an
 | Mac | Apple silicon and full Xcode | `Snazzikopia-Mac.tar.gz` |
 | Linux | x86-64, UE Linux clang toolchain | `Snazzikopia-Linux.tar.gz` |
 
-Install a licensed UE 5.5 editor with AutomationTool, the platform SDK and the plugins listed in the project file. See [BUILD.md](BUILD.md) for versions. Provide ample workspace for compilation, shader and asset caches, the stage and final archive. The source-check images have no configured Unreal installation. In particular, the [standard hosted Mac](https://docs.github.com/en/actions/reference/runners/github-hosted-runners#standard-github-hosted-runners-for-public-repositories) lists 14 GB of storage. Use a dedicated Mac build image with room for Unreal, Xcode and the cook.
+Install a licensed UE 5.5 editor with AutomationTool, the platform SDK and the plugins listed in the project file. See [BUILD.md](BUILD.md) for versions. Provide ample workspace for compilation, shader and asset caches, the stage and final archive. The source-check images have no configured Unreal installation. For a dedicated Mac worker, allow room for Unreal, Xcode and the cook.
 
 **Linux.** The controller launches the runner inside Bubblewrap. Use a recent `bwrap` supporting unprivileged namespaces and `--overlay`, a local filesystem that supports overlayfs, a merged `/usr`, Python 3, tar, Git, CA certificates and Unreal's system libraries. Keep the installation free of personal files. A fresh home, temporary files, workspace and engine overlay go in a temporary directory under `Dist/`. The sandbox receives no personal home directory, SSH agent or inherited credentials. Its network namespace uses an HTTPS proxy restricted to GitHub and Azure artifact storage. This is process isolation on a shared kernel. A dedicated VM adds a separate kernel boundary. No root access or system-wide runner service is needed.
 
@@ -66,7 +87,7 @@ If an SSH key lives on a trusted Linux bridge, append `--via BRIDGE_ALIAS --via-
 
 ### All platforms in one release
 
-In [Actions → Unreal Shipping](https://github.com/RobSpectre/snazzikopia/actions/workflows/package.yml), run from `main` as the owner and select `All` only when all three hosts are ready. Set a new tag such as `v0.2.0` to publish. Once the checks pass and packaging jobs queue, replace `RUN_ID` below with the same numeric run ID in three terminals. The same commands let you connect to a single queued job or recover from an interrupted dispatch.
+In [Actions → Unreal Shipping](https://github.com/RobSpectre/snazzikopia/actions/workflows/package.yml), run from `main` as the owner and leave the hosted option off and select `All` only when all three hosts are ready. Set a new tag such as `v0.2.0` to publish. Once the checks pass and packaging jobs queue, replace `RUN_ID` below with the same numeric run ID in three terminals. The same commands let you connect to a single queued job or recover from an interrupted dispatch.
 
 ```sh
 python3 -B tools/ue_runner.py RUN_ID
