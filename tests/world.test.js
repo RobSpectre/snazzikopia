@@ -2,8 +2,10 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createWorld } from '../src/world.js'
 import { actors } from '../src/actors.js'
+import { bounds, placed } from '../src/props.js'
 
 const world = createWorld()
+const props = world.props.flatMap(placed).map(bounds)
 const {places, boxes, land, groups, lights, signs, golf, marathon} = world
 const get = id => places.find(p=>p.id===id)
 const solids = boxes.filter(b=>b.solid && b.y-b.h/2<1.66 && b.y+b.h/2>0)
@@ -26,6 +28,9 @@ test('City is deterministic with valid dimensions and lights', ()=>{
     else assert.ok(b.d>0 && Number.isFinite(b.d))
     if(b.solid) assert.ok(!b.ry&&!b.rz,'Collision hulls must be axis aligned.')
   }
+  for(const p of world.props) {
+    assert.ok([p.x,p.y,p.z,p.ry].every(Number.isFinite) && p.scale>.2 && p.scale<2.1,p.mesh)
+  }
   for(const l of lights) {
     assert.ok(l.radius>0)
     assert.match(l.color,/^#[a-f\d]{6}$/i)
@@ -41,7 +46,7 @@ test('All date locations have a clear arrival, companion space and default camer
     // Project a ray from the player's face towards the starting camera.
     // Exclude trim smaller than a face, and allow a small margin at each edge.
     const slope=Math.tan(37*Math.PI/180)*Math.SQRT2
-    for(const b of boxes) {
+    for(const b of [...boxes,...props]) {
       if(b.w<.11||b.d<.11||b.h<.2) continue
       const first=Math.max(0,b.x-x-b.w/2,b.z-z-b.d/2,(b.y-b.h/2-1.25)/slope)
       const last=Math.min(b.x-x+b.w/2,b.z-z+b.d/2,(b.y+b.h/2-1.25)/slope)

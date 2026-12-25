@@ -67,6 +67,8 @@ void FSnazOverlay::Ticket()
     using namespace SnazPrint;
     UTexture2D* Art=HUD.Artwork(TEXT("TwoTickets.png"));
     UTexture2D* Note=HUD.Artwork(TEXT("LoveNote.png"));
+    // Unpacked now, behind the black, so that the handpurse opens at once.
+    HUD.Artwork(TEXT("Pieces.png"));
     static const auto Sign=TicketFace(TEXT("Calistoga-Regular.ttf"));
     static const auto Italic=TicketFace(TEXT("barlowcondensed-BarlowCondensed-SemiBoldItalic.ttf"));
     static const auto Serial=TicketFace(TEXT("ibmplexmono-IBMPlexMono-Medium.ttf"));
@@ -136,8 +138,8 @@ void FSnazOverlay::Ticket()
         {
             Print(TEXT("For Jessica"),Italic,18,Width*.5f,Height-Bar*.5f,Dye(255,232,192,A));
             if (!Game.bTemporaryPreview())
-                Print(Game.bGamepad?TEXT("A   Skip"):TEXT("Enter   Skip"),Serial,11,
-                      Width-87,Height-Bar*.5f,Dye(255,232,192,A*.9f));
+                Print(Game.bGamepad?TEXT("A   Skip"):FSlateApplication::Get().IsGamepadAttached()?TEXT("A or Enter   Skip"):TEXT("Enter   Skip"),Serial,11,
+                      Width-(Game.bGamepad || !FSlateApplication::Get().IsGamepadAttached()?87:104),Height-Bar*.5f,Dye(255,232,192,A*.9f));
         }
         return;
     }

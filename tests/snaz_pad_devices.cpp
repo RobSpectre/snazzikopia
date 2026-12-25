@@ -3,6 +3,7 @@
 #include "../Source/Snazzikopia/SnazGamepad.h"
 #include <cassert>
 #include <cstdio>
+#include <initializer_list>
 
 namespace
 {
@@ -131,8 +132,66 @@ namespace
     }
 }
 
+namespace
+{
+    // One of two goes, and nobody can say which until somebody moves.
+    void OneOfTwo()
+    {
+        const auto Both = [](Router& Pads)
+        {
+            assert(Pads.Button(0, A, Edge::Press));
+            assert(!Pads.Button(1, Menu, Edge::Press, true));
+            assert(Pads.Poll().bJoin);
+            assert(!Pads.Analog(1, LeftX, .9f));
+        };
+        // Hers. He keeps building, and any pad of hers takes over again.
+        Router Hers;
+        Both(Hers);
+        Hers.Vanish();
+        const auto Still = Hers.Poll();
+        assert(Still.bConnected && !Still.bLost && Still.Axis(LeftX) == 0.f);
+        assert(!Hers.Analog(1, LeftX, .4f));
+        assert(Hers.Host() < 0 && Hers.Guest() == 1 && !Hers.Poll().bLost);
+        assert(Hers.Button(0, A, Edge::Press) && Hers.Host() == 0 && Hers.Guest() == 1);
+        // His. The first thing she does says so.
+        Router His;
+        Both(His);
+        His.Vanish();
+        assert(His.Analog(0, LeftX, .02f));
+        assert(His.Host() == 0 && His.Guest() < 0 && His.Poll().bLost);
+        // Back before anybody moved, and both of them carry on.
+        for (int Slot : {0, 1})
+        {
+            Router Back;
+            Both(Back);
+            Back.Vanish();
+            Back.Arrive(Slot);
+            assert(Back.Analog(0, LeftX, .5f) && !Back.Analog(1, LeftX, .5f));
+            assert(Back.Host() == 0 && Back.Guest() == 1 && !Back.Poll().bLost);
+        }
+        // Both.
+        Router None;
+        Both(None);
+        None.Vanish();
+        None.Vanish();
+        assert(None.Host() < 0 && None.Guest() < 0 && None.Poll().bLost);
+        // Only one of them had a pad to lose.
+        Router Keys;
+        Keys.SetKeyboardHost(true);
+        assert(!Keys.Button(0, Menu, Edge::Press, true) && Keys.Poll().bJoin);
+        Keys.Vanish();
+        assert(Keys.Guest() < 0 && Keys.Poll().bLost);
+        Router Alone;
+        assert(Alone.Button(0, A, Edge::Press));
+        Alone.Vanish();
+        assert(Alone.Host() < 0 && !Alone.Poll().bLost);
+        Alone.Vanish();
+    }
+}
+
 int main()
 {
+    OneOfTwo();
     TwoPads(11, 0);
     TwoPads(0, 11);
     KeyboardHost();

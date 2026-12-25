@@ -1,4 +1,5 @@
 import { solid, glow, sides, cream, gold, iron, snow, lemon } from './kit.js'
+import { rooftop } from './rooftops.js'
 
 // From the sidewalk all six stages have the same playable footprint. Behind
 // each one the venue, performance and marquee have their own architecture.
@@ -10,6 +11,9 @@ const venues = {
   lpr:       ['#332339','#912349','#ff4b65','#ededff'],
   terminal5: ['#3e4762','#492871','#a578ff','#4bffe9']
 }
+// Two hex colors, some of the way from the first to the second.
+const mix=(a,b,t)=>'#'+[1,3,5].map(i=>Math.round(parseInt(a.slice(i,i+2),16)*(1-t)+parseInt(b.slice(i,i+2),16)*t)
+  .toString(16).padStart(2,'0')).join('')
 export function concert({b,sign,beam,light,garland,wreath}, {id,name,act,stage}) {
   const {x,y,z:cz}=stage,z=cz-1.8
   const [bricks,velvet,neon,bulb]=venues[id]
@@ -20,8 +24,10 @@ export function concert({b,sign,beam,light,garland,wreath}, {id,name,act,stage})
   p(0,hallHeight/2,-1.68,12,hallHeight,3.36,bricks,solid)
   p(0,hallHeight-.18,-1.68,12.38,.29,3.71,black)
   p(0,hallHeight+.05,-1.68,12.51,.19,3.85,snow)
+  for(let i=-12;i<=12;i++) p(i*.5,hallHeight-.46,.07,.18,.26,.22,classical?cream:velvet)
+  if(id!=='carnegie')for(const i of sides) rooftop({b},x+i*3.1,hallHeight+.12,z-1.95,5.4,2.9,bricks,black,i>0)
   // A three-metre-deep platform leaves room for the band and their instruments.
-  p(0,y/2,1.65,10,y,3.3,black,solid)
+  p(0,y/2,1.65,10,y,3.3,black,{...solid,finish:'boards'})
   p(0,.26,3.32,9.99,.31,.13,velvet)
   p(0,.54,3.36,9.99,.066,.08,neon,glow)
   for(let i=-8;i<=8;i++) p(i*.54,.26,3.425,.12,.12,.073,bulb,glow)
@@ -32,10 +38,13 @@ export function concert({b,sign,beam,light,garland,wreath}, {id,name,act,stage})
     }
     // Stage monitors, two bass drivers and a light on either wing.
     p(i*4.34,1.74,1.52,1.02,2.09,.84,iron,solid)
+    // The drivers share the box's cutaway tile, or the lower ones would hang
+    // in the air when the hall steps aside.
+    const stack={batch:[Math.floor((x+i*4.34)/6),Math.floor((z+1.52)/6),1].join(',')}
     for(let j=0;j<2;j++) {
-      p(i*4.34,1.21+j*.96,1.957,.71,.71,.087,black,{rz:Math.PI/4})
-      p(i*4.34,1.21+j*.96,2.02,.42,.42,.058,velvet,{rz:Math.PI/4})
-      p(i*4.34,1.21+j*.96,2.06,.15,.15,.083,neon,glow)
+      p(i*4.34,1.21+j*.96,1.957,.71,.71,.087,black,{...stack,rz:Math.PI/4})
+      p(i*4.34,1.21+j*.96,2.02,.42,.42,.058,velvet,{...stack,rz:Math.PI/4})
+      p(i*4.34,1.21+j*.96,2.06,.15,.15,.083,neon,{...stack,...glow})
     }
     p(i*4.34,2.94,1.52,.62,.37,.67,black)
     p(i*4.34,2.94,1.86,.48,.21,.057,bulb,glow)
@@ -190,7 +199,10 @@ export function concert({b,sign,beam,light,garland,wreath}, {id,name,act,stage})
   p(0,4.21,.53,wide+.15,1.88,.09,neon,glow)
   sign(x,4.64,z+.6,wide,.87,name.toUpperCase(),neon,black)
   sign(x,3.77,z+.61,wide,.85,act,black,cream)
-  for(let i=-13;i<=13;i++) p(i*wide/27,3.22,.57,.147,.13,.19,bulb,glow)
-  light(x-1.6,3.23,cz+.94,neon,5)
-  light(x+2.27,2.97,cz+1.15,bulb,5)
+  for(let i=-13;i<=13;i++) p(i*wide/27,3.22,.57,.147,.13,.19,bulb,{...glow,finish:'chase'})
+  // A neutral key from the front lets a goblin stay green and a guitar red.
+  // The neon comes from behind, as an edge. Keep blue no lower than green in
+  // the key: SnazLook.cpp turns warm whites into amber street light.
+  light(x+2.27,2.97,cz+1.9,'#f1eeff',5.5)
+  light(x-1.6,3.4,cz-.5,mix(neon,'#ece8ff',.45),4.5)
 }

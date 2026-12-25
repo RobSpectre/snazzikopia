@@ -1,12 +1,18 @@
 #include "SnazHUD.h"
 #include "SnazCity.h"
 #include "SnazIntro.h"
+#include "Algo/StableSort.h"
 #include "CanvasItem.h"
 #include "Fonts/CompositeFont.h"
 #include "Misc/Paths.h"
 #include "Styling/CoreStyle.h"
 #include "SnazController.h"
 #include "SnazPawn.h"
+#include "SnazPaint.h"
+#include "SnazPets.h"
+#include "SnazShelf.h"
+#include "SnazHouseRules.h"
+#include "SnazStreetPeople.h"
 #include "Engine/Canvas.h"
 #include "Engine/Texture2D.h"
 #include "Engine/Engine.h"
@@ -68,6 +74,8 @@ struct FSnazOverlay
     float Width, Height;
     float MX = -1.f, MY = -1.f;
     float Time;
+    // Drawn under the open purse. Nothing on it can be pressed.
+    bool bBehind = false;
 
     FSnazOverlay(ASnazHUD& InHUD, UCanvas& InCanvas, ASnazController& InGame)
         : HUD(InHUD), Surface(InCanvas), Game(InGame), Player(*Game.Builder), City(*Game.City),
@@ -96,6 +104,7 @@ struct FSnazOverlay
 
     bool Region(float X, float Y, float W, float H, FName Action = NAME_None, int32 Value = 0)
     {
+        if (bBehind) return false;
         HUD.Controls.Add(ASnazHUD::FControl{X*Scale, Y*Scale, W*Scale, H*Scale, Action, Value});
         if (Game.bGamepad) return Game.Screen!=TEXT("Play") && Game.Pad.Focus==HUD.Controls.Num()-1;
         return Over(X, Y, W, H);
@@ -208,6 +217,12 @@ struct FSnazOverlay
     }
 
     void Piece(const FSnazBlock& Block, float X, float Y, float Side);
+    bool Picture(const FSnazBlock& Block, float X, float Y, float Side, FLinearColor Tint = FLinearColor::White);
+    bool Picture(int32 Index, float X, float Y, float Side, FLinearColor Tint);
+    void PromptTag(float Right, float Top);
+    void CursorFrame();
+    void CursorTag();
+    bool Sticker(int32 Which, float X, float Y, float Side, FLinearColor Tint = FLinearColor::White);
     void Ticket();
     void BattlePanel();
     void ShopPanel();
@@ -230,88 +245,48 @@ struct FSnazOverlay
     void Souvenir(float X, float Y, bool bCycloneShop);
     void Atlas();
     void Snazzidex();
-    void Portrait(int32 Index, float X, float Y, bool bStamped);
     void Help();
+    void HelpTabs(float X, float Y);
+    void HelpPets(float X, float Y);
+    void Entourage(float X, float Y);
+    void StreetBubble();
+    void OrnamentTicket(float Y);
+    void MollysList(float X, float Y);
+    void Replies(float X, float Y);
     void PaperPanel(const FString& Title, float X, float Y, float W, float H);
 };
 
-void FSnazOverlay::Piece(const FSnazBlock& Block, float X, float Y, float Side)
+#include "SnazTitle.inl"
+#include "SnazShelfHUD.inl"
+#include "SnazStickers.inl"
+// Some of the cast explain the controls. With a controller in her hands they
+// name its buttons. The baked line stays as it is, and nothing Rob says comes by here.
+static FString InHand(const ASnazController& Game, FString Line)
 {
-    using namespace SnazPrint;
-    TArray<const FSnazPart*, TInlineAllocator<48>> Parts;
-    for (const auto& Part : Block.Parts) Parts.Add(&Part);
-    Parts.Sort([](const FSnazPart& A, const FSnazPart& B)
-    {
-        const FVector View(-.72, .46, .53);
-        return FVector::DotProduct(A.Center, View) < FVector::DotProduct(B.Center, View);
-    });
-
-    TArray<FCanvasUVTri> Tris;
-    Tris.Reserve(Parts.Num()*6);
-    const double Unit = Side*Scale/166.;
-    const auto Point = [&](double North, double East, double Up)
-    {
-        return FVector2D(X*Scale + Unit*(.56*North+.83*East),
-            Y*Scale + Unit*(.27*East-.40*North-.87*(Up-Block.Height*.5)));
+    if (!Game.bGamepad) return Line;
+    static const TCHAR* const Swaps[][2] = {
+        {TEXT("Press M to see"), TEXT("Press View to see")},
+        {TEXT("Aim with the cursor. Click farther away for more power."), TEXT("Aim with the stick, farther away for more power. A putts.")},
+        {TEXT("royal tournament with Escape."), TEXT("royal tournament with B.")},
+        {TEXT("then click two open spots"), TEXT("then pull RT at two open spots")},
+        {TEXT("Click once to put it down. Z puts it"), TEXT("Pull RT once to put it down. D-pad left puts it")},
+        {TEXT("C changes your view. Space gets"), TEXT("X changes your view. A gets")},
+        {TEXT("Escape takes you back"), TEXT("B takes you back")},
+        {TEXT("C changes your view. Space repeats"), TEXT("X changes your view. A repeats")},
+        {TEXT("Hold Shift to sprint."), TEXT("Hold RT to sprint.")}
     };
-
-    // Center depth alone would draw long bricks over the next course up.
-    // Sort separated boxes back to front on each visible axis. Two boxes
-    // separated in opposite directions cannot cover one another on screen.
-    const auto Behind = [](const FSnazPart* A, const FSnazPart* B)
-    {
-        const FVector Gap = (A->Size+B->Size)*.5;
-        const FVector Delta = A->Center-B->Center;
-        return Delta.X >= Gap.X-.001 || -Delta.Y >= Gap.Y-.001 || -Delta.Z >= Gap.Z-.001;
-    };
-    const auto Before = [&](int32 A, int32 B)
-    {
-        return Behind(Parts[A], Parts[B]) && !Behind(Parts[B], Parts[A]);
-    };
-    TArray<int32, TInlineAllocator<32>> Dependencies;
-    for (int32 I=0; I<Parts.Num(); ++I)
-    {
-        int32 Count = 0;
-        for (int32 J=0; J<Parts.Num(); ++J) if (Before(J, I)) ++Count;
-        Dependencies.Add(Count);
-    }
-    for (int32 Pass=0; Pass<Parts.Num(); ++Pass)
-    {
-        int32 Next = INDEX_NONE;
-        // A cyclic overlap falls back to the farthest of the tied parts.
-        for (int32 I=0; I<Parts.Num(); ++I)
-            if (Dependencies[I]>=0 && (Next==INDEX_NONE || Dependencies[I]<Dependencies[Next])) Next=I;
-        if (Next==INDEX_NONE) break;
-        Dependencies[Next] = -1;
-        for (int32 I=0; I<Parts.Num(); ++I)
-            if (Dependencies[I]>0 && Before(Next, I)) --Dependencies[I];
-        const FSnazPart* Part = Parts[Next];
-        const FVector Low = Part->Center - Part->Size*.5;
-        const FVector High = Part->Center + Part->Size*.5;
-        const auto SW = Point(Low.X, Low.Y, High.Z);
-        const auto SE = Point(Low.X, High.Y, High.Z);
-        const auto NE = Point(High.X, High.Y, High.Z);
-        const auto NW = Point(High.X, Low.Y, High.Z);
-        const FVector2D Down(0., .87*Part->Size.Z*Unit);
-        FLinearColor Color = FLinearColor::FromSRGBColor(Part->Color);
-        Color.A = 1.f;
-        auto Tint = [Color](float Intensity)
-        {
-            return FLinearColor(Color.R*Intensity, Color.G*Intensity, Color.B*Intensity, 1.f);
-        };
-        Face(Tris, SW, SE, SE+Down, SW+Down, Tint(Part->bGlow ? 1.25f : .86f));
-        Face(Tris, SE, NE, NE+Down, SE+Down, Tint(Part->bGlow ? 1.f : .53f));
-        Face(Tris, NW, NE, SE, SW, Tint(1.12f));
-    }
-    if (!Tris.IsEmpty()) Surface.K2_DrawTriangle(nullptr, MoveTemp(Tris));
+    for (const auto& Swap : Swaps) Line.ReplaceInline(Swap[0], Swap[1], ESearchCase::CaseSensitive);
+    return Line;
 }
 
-#include "SnazTitle.inl"
 #include "SnazMilestonesHUD.inl"
 #include "SnazTransitHUD.inl"
 #include "SnazHomeHUD.inl"
+#include "SnazBubbleHUD.inl"
+#include "SnazEveningHUD.inl"
 #include "SnazBattleHUD.inl"
 #include "SnazShopHUD.inl"
+#include "SnazPetsHUD.inl"
 #include "SnazGamepadHUD.inl"
 
 void FSnazOverlay::PaperPanel(const FString& Title, float X, float Y, float W, float H)
@@ -493,17 +468,35 @@ void FSnazOverlay::Dialogue()
     Notched(X-4, Y+5, 888, 190, Shade, 10);
     Notched(X-4, Y-4, 888, 190, Ink, 10);
     Notched(X, Y, 880, 182, Paper, 8);
-    const float W = FMath::Clamp(Measure(Game.Speaker, 27)+68, 154.f, 612.f);
+    if (HUD.Talking!=Game.Speaker)
+    {
+        HUD.Talking=Game.Speaker;
+        HUD.TalkingSince=Time;
+    }
+    if (!Game.Evening.Choosing())
+    {
+        HUD.AskedAt=Time;
+        HUD.ReplyUnder=-2;
+    }
+    const int32 Face=SnazSticker::Of(Game.Speaker);
+    const float Lead=Face==SnazSticker::None ? 68.f : 125.f;
+    const float W = FMath::Clamp(Measure(Game.Speaker, 27)+Lead+3.f, 154.f, 612.f);
     Notched(X+21, Y-24, W, 48, Pink);
-    Heart(X+46, Y, 3, Ink);
-    Type(Game.Speaker, X+68, Y, 27, Ink, W-65);
-    Copy(Game.Line, X+30, Y+30, 820, 98, 27, Ink);
+    const float Said=Time-HUD.TalkingSince;
+    const float Hop=9.f*FMath::Abs(FMath::Sin(Said*9.f))*FMath::Exp(-3.2f*Said);
+    // The face stands on the tag, clear of the first line of the speech.
+    if (!Sticker(Face, X+72, Y-26-Hop, 102+Hop)) Heart(X+46, Y, 3, Ink);
+    Type(Game.Speaker, X+Lead, Y, 27, Ink, W-Lead+3);
+    Copy(Game.Speaker.StartsWith(TEXT("Rob")) ? Game.Line : InHand(Game, Game.Line), X+30, Y+30, 820, 98, 27, Ink);
     if (Game.bVoice)
         Button(X+22, Y+136, 209, 40, Game.bListening ? (Game.bGamepad ? TEXT("Stop voice    X") : TEXT("Stop voice    V")) : (Game.bGamepad ? TEXT("Listen to Rob    X") : TEXT("Listen to Rob    V")),
             TEXT("Voice"), 0, Game.bListening, 20);
     for (int32 I=Game.bVoice ? 11 : 0; I<32; ++I) Rect(X+30+I*20, Y+155, 11, 2, Berry);
     Notched(X+693, Y+136, 169, 40, bOver ? Honey : Ink);
-    Type((Game.bGamepad ? TEXT("Next    A") : TEXT("Next    Enter")), X+778, Y+156, 20, bOver ? Ink : Paper, 140, .5f);
+    const bool bAsked=Game.Evening.Choosing() && !Game.bListening;
+    Type(bAsked ? (Game.bGamepad ? TEXT("Say it    A") : TEXT("Say it    Enter")) :
+        (Game.bGamepad ? TEXT("Next    A") : TEXT("Next    Enter")), X+778, Y+156, 20, bOver ? Ink : Paper, 140, .5f);
+    Replies(X, Y);
 }
 
 // Project both endpoints so the compass remains true while the camera turns.
@@ -536,6 +529,9 @@ void FSnazOverlay::Play()
     const float Mid = Width*.5f;
     if (Game.Street.OnBus()) { BusStatus(); return; }
     if (Game.Home.Active()) { House(); return; }
+    if (!Game.Banner.IsEmpty()) { FSnazTape::Draw(*this); return; }
+    if (!Game.bActivity) CursorFrame();
+    StreetBubble();
     if (!Game.Street.Stolen() && Game.Home.CanJoin(Game))
         Button(Mid-160,20,320,58,TEXT("Build together    P2 Menu / U"),TEXT("Join"),0,true,23);
     if (Game.bActivity)
@@ -572,6 +568,13 @@ void FSnazOverlay::Play()
             Type(Game.bGamepad?TEXT("Left"):TEXT("J"), 437, 43, 17, Paper, 29, .5f);
         }
         if (bObjective) MilestoneStatus();
+        if (!Player.bDriving)
+        {
+            const float Row=bObjective ? 137 : 73;
+            Entourage(20, Row);
+            OrnamentTicket(Row);
+            MollysList(20, Row+53);
+        }
         if (!Player.bDriving)
         {
             const float X = Width-390;
@@ -639,7 +642,7 @@ void FSnazOverlay::Play()
             Region(20, Height-70, 314, 50);
             Notched(20, Height-70, 314, 50, Ink);
             Type(Player.bFlying ? (Game.bGamepad ? TEXT("A up   B down") : TEXT("Space up   Ctrl down")) :
-                (Game.bGamepad ? TEXT("Left stick to move") : TEXT("Click to walk")), 37,
+                (Game.bGamepad ? TEXT("Left stick to move") : TEXT("WASD or click to walk")), 37,
                 Height-46, 19, Paper, 183);
             Button(224, Height-65, 104, 40, Player.bFlying ? (Game.bGamepad ? TEXT("Land   L3") : TEXT("Land   F")) : (Game.bGamepad ? TEXT("Fly   L3") : TEXT("Fly   F")),
                 TEXT("Fly"), 0, Player.bFlying);
@@ -658,161 +661,30 @@ void FSnazOverlay::Play()
         }
     }
     const float Bottom = Height-(Player.bBuilding && !Game.bActivity ? 165 : 26);
-    const bool bShowPrompt=!Player.bDriving && !Game.Prompt.IsEmpty() && !(Game.bGamepad && Player.bFlying);
+    // While she builds the offer waits at the side, clear of her work.
+    if (Player.bBuilding && !Game.bActivity) { PromptTag(Width-20,147); CursorTag(); }
+    const bool bShowPrompt=!Player.bDriving && (!Player.bBuilding || Game.bActivity) && !Game.Prompt.IsEmpty() && !(Game.bGamepad && Player.bFlying);
     if (bShowPrompt)
     {
         const float W = FMath::Clamp(Measure(Game.Prompt, 24)+120.f, 248.f, 560.f);
         const bool bOver = Region(Mid-W*.5f, Bottom-53, W, 53, TEXT("Talk"));
-        Notched(Mid-W*.5f-3, Bottom-56, W+6, 59, Ink);
-        Notched(Mid-W*.5f, Bottom-53, W, 53, bOver ? Mint : Honey);
-        Type(Game.Prompt, Mid-W*.5f+21, Bottom-27, 24, Ink, W-112);
-        Notched(Mid+W*.5f-80, Bottom-44, 68, 35, Ink, 3);
-        Type(Game.bGamepad?TEXT("A"):TEXT("Enter"), Mid+W*.5f-46, Bottom-27, 18, Paper, 55, .5f);
+        // It breathes a couple of points. The hit area stays put.
+        const float Rise = Bottom-(bOver ? 2.f : 1.f+1.6f*FMath::Sin(Time*2.6f));
+        Notched(Mid-W*.5f-3, Rise-56, W+6, 59, Ink);
+        Notched(Mid-W*.5f, Rise-53, W, 53, bOver ? Mint : Honey);
+        Type(Game.Prompt, Mid-W*.5f+21, Rise-27, 24, Ink, W-112);
+        Notched(Mid+W*.5f-80, Rise-44, 68, 35, Ink, 3);
+        Type(Game.bGamepad?TEXT("A"):TEXT("Enter"), Mid+W*.5f-46, Rise-27, 18, Paper, 55, .5f);
     }
 
-    if (!Game.Toast.IsEmpty())
+    // The tag at her cursor has said it already.
+    const bool bSaid=Player.bBuilding && !Player.Refusal.IsEmpty() && Game.Toast.StartsWith(Player.Refusal);
+    if (!Game.Toast.IsEmpty() && !bSaid)
     {
         const float W = FMath::Clamp(Measure(Game.Toast, 21)+55.f, 164.f, 624.f);
         const float Top = Bottom-(Player.bDriving ? 137 : bShowPrompt ? 116 : 55);
         Notched(Mid-W*.5f, Top, W, 44, Paper);
         Type(Game.Toast, Mid, Top+22, 21, Ink, W-30, .5f);
-    }
-}
-
-void ASnazHUD::RememberPiece(int32 Index)
-{
-    // City.Blocks stays in the same order throughout a session.
-    RecentPieces.Remove(Index);
-    RecentPieces.Insert(Index, 0);
-    if (RecentPieces.Num()>12) RecentPieces.Pop();
-}
-
-void FSnazOverlay::Belt()
-{
-    using namespace SnazPrint;
-    const float X = Width*.5f-524;
-    const float Y = Height-148;
-    Region(X, Y, 1048, 128);
-    Notched(X, Y, 1048, 128, Ink, 8);
-    const FSnazBlock* Selected = City.FindBlock(Player.Selected);
-    const FSnazBlock* Hovered = nullptr;
-    static const FKey Keys[]={EKeys::One,EKeys::Two,EKeys::Three,EKeys::Four,EKeys::Five,
-                              EKeys::Six,EKeys::Seven,EKeys::Eight,EKeys::Nine};
-    for (int32 I=0; I<9 && I<City.Blocks.Num(); ++I)
-    {
-        const float U = X+209+69*I;
-        const auto& B = City.Blocks[I];
-        const bool bSelected = !Game.bEraser && B.Id==Player.Selected;
-        // Count number-key picks as well as clicks. A restored selection or
-        // a prize from a booth shouldn't displace something Jess picked.
-        if (bSelected && Game.WasInputKeyJustPressed(Keys[I])) HUD.RememberPiece(I);
-        const bool bOver = Region(U, Y+10, 64, 64, TEXT("Select"), I);
-        if (bOver) Hovered = &B;
-        Notched(U, Y+10, 64, 64, bOver ? Honey : bSelected ? Mint : Pulp, 4);
-        Piece(B, U+34, Y+43, 50);
-        Type(FString::FromInt(I+1), U+4, Y+20, 14, Ink, 12);
-    }
-    const auto* Preview = Hovered ? Hovered : Selected;
-    if (Game.bEraser && !Hovered)
-    {
-        Type(TEXT("Erase"), X+19, Y+28, 24, Pink, 172);
-        Type((Game.bGamepad ? TEXT("LT erases") : TEXT("Click a built piece")), X+19, Y+55, 18, Paper, 172);
-    }
-    else if (Preview)
-    {
-        Piece(*Preview, X+39, Y+42, 53);
-        Type(Preview->Name, X+72, Y+30, 21, Mint, 127);
-        Type(Hovered ? (Game.bGamepad ? TEXT("RT to place") : TEXT("Click to select")) : FString::Printf(TEXT("%d placed"), Player.Count),
-            X+72, Y+55, 16, Paper, 127);
-    }
-    Button(X+837, Y+10, 201, 64, (Game.bGamepad ? TEXT("All pieces    Y") : TEXT("All pieces    Tab")), TEXT("Catalog"), 0, true, 23);
-    if (Game.bGamepad) Type(TEXT("RT place  /  LT erase"), X+104, Y+99, 18, Paper, 184, .5f);
-    else Button(X+10, Y+81, 189, 37, Game.bEraser ? TEXT("Place pieces") : TEXT("Erase pieces"),
-        TEXT("Erase"), 0, Game.bEraser, 18);
-    Button(X+209, Y+81, 152, 37, (Game.bGamepad ? TEXT("Rotate   Up") : TEXT("Rotate   R")), TEXT("Rotate"), 0, false, 18);
-    Button(X+367, Y+81, 150, 37, (Game.bGamepad ? TEXT("Undo   Left") : TEXT("Undo   Z")), TEXT("Undo"), 0, false, 18);
-    Button(X+523, Y+81, 150, 37, (Game.bGamepad ? TEXT("Redo   Right") : TEXT("Redo   Y")), TEXT("Redo"), 0, false, 18);
-    Button(X+679, Y+81, 147, 37, Player.bFlying ? (Game.bGamepad ? TEXT("Land   L3") : TEXT("Land   F")) : (Game.bGamepad ? TEXT("Fly   L3") : TEXT("Fly   F")),
-        TEXT("Fly"), 0, Player.bFlying, 18);
-    Button(X+837, Y+81, 201, 37, Game.bGamepad?TEXT("Save   Down"):TEXT("Save"), TEXT("Save"), 0, false, 18);
-}
-
-void FSnazOverlay::Shelf()
-{
-    using namespace SnazPrint;
-    const float X = Width*.5f-557;
-    const float Y = Height*.5f-322;
-    PaperPanel(TEXT("The capacious handpurse"), X, Y, 1114, 644);
-
-    TArray<FString> Categories;
-    Categories.Add(TEXT("Everything"));
-    Categories.Add(TEXT("Recent"));
-    for (const auto& B : City.Blocks) Categories.AddUnique(B.Category);
-    HUD.Category = FMath::Clamp(HUD.Category, 0, Categories.Num()-1);
-    const bool bRecent = HUD.Category==1;
-    TArray<int32> Index;
-    if (bRecent) Index=HUD.RecentPieces;
-    else
-    {
-        for (int32 I=0; I<City.Blocks.Num(); ++I)
-            if (!HUD.Category || City.Blocks[I].Category==Categories[HUD.Category]) Index.Add(I);
-    }
-
-    constexpr int32 Columns = 5;
-    constexpr int32 PerShelf = Columns * 3;
-    const int32 Last = FMath::Max(0, Index.Num()-1)/PerShelf;
-    HUD.Shelf = FMath::Clamp(HUD.Shelf, 0, Last);
-
-    const float Pitch = FMath::Min(52.f, 464.f/Categories.Num());
-    for (int32 I=0; I<Categories.Num(); ++I)
-    {
-        const float Top = Y+92+I*Pitch;
-        const bool bOver = Region(X+20, Top, 177, Pitch-4, TEXT("Category"), I);
-        if (bOver || HUD.Category==I) Notched(X+20, Top, 177, Pitch-4, bOver ? Honey : Ink, 4);
-        Type(Categories[I], X+36, Top+Pitch*.5f-2, 22, HUD.Category==I && !bOver ? Mint : Ink, 148);
-        if (I==1 && !HUD.RecentPieces.IsEmpty())
-        {
-            Notched(X+149, Top+Pitch*.5f-14, 36, 24, Mint, 3);
-            Type(FString::FromInt(HUD.RecentPieces.Num()), X+167, Top+Pitch*.5f-2, 17, Ink, 31, .5f);
-        }
-    }
-    for (int32 I=0; I<27; ++I) Rect(X+214, Y+91+I*17, 2, 9, Berry);
-
-    for (int32 Cell=0; Cell<PerShelf; ++Cell)
-    {
-        const int32 Slot = HUD.Shelf*PerShelf+Cell;
-        if (!Index.IsValidIndex(Slot)) break;
-        const int32 Key = Index[Slot];
-        const auto& Block = City.Blocks[Key];
-        const float U = X+235+(Cell%Columns)*172;
-        const float V = Y+90+(Cell/Columns)*157;
-        const bool bSelected = Block.Id==Player.Selected;
-        const bool bHover = Region(U, V, 164, 148, TEXT("Select"), Key);
-        Notched(U, V, 164, 148, bHover ? Honey : bSelected ? Mint : Pulp, 5);
-        if (bSelected) Star(U+18, V+18, 3, Ink);
-        Piece(Block, U+82, V+(bHover ? 54 : 60), 107);
-        Type(Block.Name, U+82, V+127, 19, Ink, 147, .5f);
-    }
-    Rect(X+24, Y+568, 1066, 2, Ink);
-    if (bRecent && Index.IsEmpty())
-    {
-        const float Mid=X+661;
-        Heart(Mid, Y+225, 7.f, Pink);
-        Type(TEXT("Nothing tucked away yet"), Mid, Y+288, 30, Ink, 708, .5f);
-        Type(TEXT("Pick a block or kit and it will show up here."), Mid, Y+333, 22, Mulberry, 708, .5f);
-        Button(Mid-126, Y+376, 252, 54, TEXT("Browse everything"), TEXT("Category"), 0, true, 22);
-    }
-    if (bRecent)
-        Type(TEXT("Your last 12 picks this session    /    Newest first"), X+31, Y+604, 21, Ink, 875);
-    else
-        Type(FString::Printf(TEXT("%d pieces    /    Click one to start building"), Index.Num()),
-            X+31, Y+604, 21, Ink, 545);
-    if (Last > 0)
-    {
-        if (HUD.Shelf>0) Button(X+681, Y+582, 123, 44, TEXT("Previous"), TEXT("Shelf"), HUD.Shelf-1);
-        Type(FString::Printf(TEXT("%d  /  %d"), HUD.Shelf+1, Last+1),
-            X+888, Y+604, 21, Ink, 124, .5f);
-        if (HUD.Shelf<Last) Button(X+965, Y+582, 123, 44, TEXT("Next"), TEXT("Shelf"), HUD.Shelf+1);
     }
 }
 
@@ -901,7 +773,7 @@ void FSnazOverlay::Souvenir(float X, float Y, bool bCycloneShop)
     Star(X+146, Y+61, 1.5f, Pink);
     // Both souvenirs are the same building pieces awarded at these shops.
     const auto* Gift = City.FindBlock(bCycloneShop ? TEXT("roller") : TEXT("ferry"));
-    if (Gift) Piece(*Gift, X, Y+(bCycloneShop ? 5 : -3), bCycloneShop ? 202 : 244);
+    if (Gift) Piece(*Gift, X, Y+15, 180);
     else Heart(X, Y+12, 15, Pink);
 }
 
@@ -1103,101 +975,6 @@ void FSnazOverlay::Atlas()
     Button(X+1009,Y+89,172,54,Game.bGamepad?TEXT("M14 bus"):TEXT("M14 bus    V"),TEXT("Bus"),0,true,21);
 }
 
-// Half rows of an 18 x 17 souvenir print. The jester wears a different
-// colored cap and shoe on each side. Each run is one canvas draw.
-void FSnazOverlay::Portrait(int32 Index, float X, float Y, bool bStamped)
-{
-    using namespace SnazPrint;
-    static const char* const Plates[][17] = {
-        {
-            "........P", ".......AP", "..P...APP", "..TH.ATHP", "..KTHBTTH",
-            "..KKBTBTH", "..BCBBBTB", ".HOBBBCBT", "OCHCBWWCB", "HCKCBWPKB",
-            "OCHCBBBBB", ".HO.BBBBC", "...ACCHCC", "..HOBCKHC", ".ABCCCTPP",
-            ".PP.BBBBB", "....WWCBC"
-        },
-        {
-            "....KKKKK", "....KCCCC", "....KCCCA", "....KCCAK", "....KCCCA",
-            "....AAAAA", ".KKKKKKKK", "...CKKKKK", "...WKAAKK", "....WKAKK",
-            "...WWKKKK", "...WWWDKK", "....KWDDK", "...KCKWDK", "..DDKCWWK",
-            ".AW.DKCCK", "..KKKKK.K"
-        },
-        {
-            ".....GG.L", "...GGLLGL", "..LGGLLGG", "..GGLGGGL", "...GLGKKG",
-            "...GGGWKG", "....GGKKK", "...GGGWRR", "..KKWWKRR", ".KKWWKKWK",
-            ".WKKWKWWW", "WWWWKWWWD", "KKWKKDWWW", ".KKK.KDWD", "....KKDKK",
-            "...WWKK..", "..WKWKK.."
-        },
-        {
-            ".........", "....BBBB.", "...BBAABB", "..BBBAABB", ".BBKWWWWW",
-            ".BKKWKKWW", "HH..WWKWR", "OH..WWWRR", "....WKKKK", ".....WKKW",
-            "....BHWWW", "...BAHHHH", "..BBWKBHH", "..WKPKKBA", "....BBAKK",
-            "...AAAB..", "..BBBBB.."
-        },
-        {
-            ".........", ".DD.DD...", ".KK.KK.WW", "..DD.D.DD", "..KKKKDWW",
-            "...DWWWWW", "...KCAACA", "..DWWWWWW", "..KCKACKA", ".DKCCCCCC",
-            ".CCWHCWHC", ".CCKKKKKK", "..DDCCCCC", "...KDDDKK", ".DKK.CKK.",
-            ".CCC.BCC.", "WWWW.DDWW"
-        },
-        {
-            ".K.......", ".MK......", "..MK.....", "..PMK...M", "..PMKMMMM",
-            "...PMMPMP", "....MMKMM", "....MPWKP", "....MMMMK", "....MPPKD",
-            "...OKMMMZ", "..OOKKZMM", "..ZZKHOKZ", "..HHHKOZZ", "..OZ.KKKH",
-            "..MM.ZZZ.", ".....KKK."
-        }
-    };
-    auto Swatch = [bStamped](char Dot) -> FLinearColor
-    {
-        if (!bStamped)
-        {
-            if (Dot=='K' || Dot=='C') return Ink;
-            if (Dot=='W' || Dot=='H' || Dot=='A') return Paper;
-            return Dye(153, 93, 124);
-        }
-        switch (Dot)
-        {
-            case 'A': return Dye(67, 225, 255);
-            case 'B': return Dye(65, 98, 185);
-            case 'C': return Dye(64, 63, 101);
-            case 'D': return Dye(156, 185, 213);
-            case 'G': return Dye(19, 140, 101);
-            case 'L': return Dye(100, 245, 117);
-            case 'H': return Honey;
-            case 'O': return Dye(196, 100, 41);
-            case 'P': return Pink;
-            case 'M': return Dye(178, 88, 127);
-            case 'R': return Dye(235, 48, 70);
-            case 'T': return Mint;
-            case 'W': return Paper;
-            case 'Z': return Dye(143, 99, 66);
-            default: return Ink;
-        }
-    };
-    constexpr float Step = 5.5f;
-    for (int32 Row=0; Row<17; ++Row)
-    {
-        const char* Strip = Plates[Index][Row];
-        int32 Start = 0;
-        char Last = '.';
-        for (int32 Col=0; Col<=18; ++Col)
-        {
-            char Dot = Col==18 ? '.' : Strip[Col<9 ? Col : 17-Col];
-            if (Index==3 && Col>=9)
-            {
-                if (Dot=='B') Dot='R';
-                else if (Dot=='A') Dot='P';
-            }
-            if (Dot!=Last)
-            {
-                if (Last!='.') Rect(X+(Start-9)*Step, Y+(Row-8.5f)*Step,
-                    Step*(Col-Start)+.2f, Step+.2f, Swatch(Last));
-                Last=Dot;
-                Start=Col;
-            }
-        }
-    }
-}
-
 void FSnazOverlay::Snazzidex()
 {
     using namespace SnazPrint;
@@ -1218,6 +995,7 @@ void FSnazOverlay::Snazzidex()
     };
     const float X = Width*.5f-547;
     const float Y = Height*.5f-310;
+    if (CaseFile(*this,X,Y)) return;
     PaperPanel(TEXT("Snazzidex"), X, Y, 1094, 620);
     Type(Game.Friends==6 ? FString(TEXT("All six caught, Jess!")) :
          FString::Printf(TEXT("%d of 6 caught"), Game.Friends), X+927, Y+35, 23, Mint, 323, 1);
@@ -1246,17 +1024,24 @@ void FSnazOverlay::Snazzidex()
             Button(U+382, V+102, 107, 44, TEXT("Rematch"), TEXT("Rematch"), Stop, false, 20) :
             Button(U+414, V+102, 75, 44, TEXT("Go"), TEXT("Travel"), Stop, false, 23);
         Notched(U, V+24, 124, 122, Mulberry, 9);
-        Portrait(I, U+62, V+85-(bHover ? 5 : 0), bMet || bHover);
+        // Strangers stay in silhouette until they're caught, or at least
+        // until somebody points at them.
+        const bool bKnown = bMet || bHover;
+        const float Hop = bHover ? 4.f+3.f*FMath::Abs(FMath::Sin(Time*5.f)) : 0.f;
+        if (!Sticker(SnazSticker::Friend+I, U+62, V+82-Hop, 140, bKnown ? FLinearColor::White : Dye(94, 58, 98)))
+            Heart(U+62, V+88, 9, bKnown ? Pink : Ink);
+        if (!bKnown) Type(TEXT("?"), U+62, V+86, 58, Pulp, 60, .5f);
         if (bMet)
         {
-            Notched(U+43, V+132, 88, 29, Mint, 4);
-            Heart(U+60, V+147, 2.5f, Berry);
-            Type(TEXT("CAUGHT"), U+74, V+146, 17, Ink, 54);
+            Notched(U+37, V+132, 97, 29, Mint, 4);
+            Heart(U+54, V+147, 2.5f, Berry);
+            Type(TEXT("CAUGHT"), U+68, V+146, 17, Ink, 58);
         }
         Type(Entry.Name, U+147, V+40, 30, Ink, 343);
         Type(Place.Name, U+147, V+77, 21, Berry, 341);
         Copy(bMet ? Entry.Note : Entry.Clue, U+147, V+90, bMet ? 222 : 252, 68, 19, Ink);
     }
+    CaseTabs(*this,X,Y);
 }
 
 void FSnazOverlay::Help()
@@ -1265,11 +1050,12 @@ void FSnazOverlay::Help()
     const float X = Width*.5f-508;
     const float Y = Height*.5f-293;
     PaperPanel(TEXT("How to play"), X, Y, 1016, 586);
+    HelpTabs(X+356, Y);
     struct FBinding { const TCHAR* Keys; const TCHAR* Result; };
     static const FBinding Adventure[] = {
         {TEXT("Click"), TEXT("Walk to a spot")},
         {TEXT("WASD   /   Shift"), TEXT("Move   /   Hold to run")},
-        {TEXT("Enter"), TEXT("Talk or continue")},
+        {TEXT("Enter"), TEXT("Talk, continue or use a piece")},
         {TEXT("M   /   J"), TEXT("Map   /   Snazzidex")},
         {TEXT("L   /   C"), TEXT("Luna Park   /   Ride view")},
         {TEXT("Q  /  E"), TEXT("Turn the camera")},
@@ -1277,10 +1063,10 @@ void FSnazOverlay::Help()
         {TEXT("Esc"), TEXT("Close or stop an activity")}
     };
     static const FBinding Workshop[] = {
-        {TEXT("B   /   Tab"), TEXT("Build mode or piece catalog")},
-        {TEXT("Click"), TEXT("Place on the highlighted face")},
+        {TEXT("B   /   Tab"), TEXT("Build mode   /   The handpurse")},
+        {TEXT("Click"), TEXT("Place a piece. Drag to draw a wall")},
         {TEXT("Right click"), TEXT("Erase a piece you placed")},
-        {TEXT("1 to 9"), TEXT("Select a starter piece")},
+        {TEXT("1 to 9   /   C"), TEXT("Your belt   /   Copy a piece")},
         {TEXT("R"), TEXT("Rotate the piece")},
         {TEXT("Z   /   Y"), TEXT("Undo or redo")},
         {TEXT("F"), TEXT("Toggle flight")},
@@ -1297,8 +1083,12 @@ void FSnazOverlay::Help()
             Type(Set[I].Result, Start+163, Top+16, 21, Ink, 288);
         }
     };
-    Bindings(Adventure, X+32, TEXT("Date night"));
-    Bindings(Workshop, X+530, TEXT("Building"));
+    if (HUD.HelpPage) HelpPets(X+32, Y+84);
+    else
+    {
+        Bindings(Adventure, X+32, TEXT("Date night"));
+        Bindings(Workshop, X+530, TEXT("Building"));
+    }
     for (int32 I=0; I<26; ++I) Rect(X+32+I*37, Y+457, 20, 2, Berry);
     if (Game.DateTotal>0 && Game.DateStep>=Game.DateTotal && !Game.bActivity)
     {
@@ -1317,7 +1107,8 @@ void FSnazOverlay::Help()
     }
     else
     {
-        Copy(TEXT("V for a bus. G takes or leaves a street car. T shops, K calls your kart. Hold Space while steering to drift. Builds autosave."),
+        Copy(HUD.HelpPage ? TEXT("Your friends find you wherever you go. They wait nearby while you drive, ride or build. You can win without calling anyone.") :
+            TEXT("V for a bus. G takes or leaves a street car. T shops, K calls your kart. Hold Space while steering to drift. Builds autosave."),
             X+33, Y+470, 456, 93, 22, Ink);
     }
     Button(X+511, Y+489, 162, 56, Game.bMuted ? TEXT("Sound off") : TEXT("Sound on"),
@@ -1343,7 +1134,17 @@ void ASnazHUD::DrawHUD()
     }
     FSnazOverlay Art(*this, *Canvas, *Game);
     if (LastScreen==TEXT("Title")) Art.Ticket();
-    else if (LastScreen==TEXT("Catalog")) Art.Shelf();
+    else if (LastScreen==TEXT("Catalog"))
+    {
+        if (Game->Home.Active())
+        {
+            // Rob goes on building on his half.
+            Art.bBehind=true;
+            Art.House();
+            Art.bBehind=false;
+        }
+        Art.Shelf();
+    }
     else if (LastScreen==TEXT("Park")) Art.Park();
     else if (LastScreen==TEXT("Map")) Art.Atlas();
     else if (LastScreen==TEXT("Dex")) Art.Snazzidex();
@@ -1425,6 +1226,7 @@ bool ASnazHUD::Click(float X, float Y)
             ParkPage = 0;
         }
         else if (Hit->Action==TEXT("ParkPage")) ParkPage = Hit->Value;
+        else if (Hit->Action==TEXT("HelpPage")) HelpPage = Hit->Value;
         else if (Hit->Action==TEXT("AskReplay")) bConfirmReplay = true;
         else if (Hit->Action==TEXT("CancelReplay")) bConfirmReplay = false;
         else if (Hit->Action==TEXT("ReplayDate"))
@@ -1437,7 +1239,12 @@ bool ASnazHUD::Click(float X, float Y)
         }
         else if (!Hit->Action.IsNone())
         {
-            if (Hit->Action==TEXT("Select")) RememberPiece(Hit->Value);
+            if (Hit->Action==TEXT("Select") && Game->City && Game->City->Blocks.IsValidIndex(Hit->Value) &&
+                Game->Evening.Unlocked(Game->City->Blocks[Hit->Value].Id))
+            {
+                RememberPiece(Hit->Value);
+                FSnazShelf::Took(*Game,Hit->Value);
+            }
             Game->Action(Hit->Action, Hit->Value);
         }
         return LastScreen!=TEXT("Battle") || !Hit->Action.IsNone();

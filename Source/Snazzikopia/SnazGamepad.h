@@ -98,6 +98,8 @@ struct FSnazGamepad
     int Focus=-1;
     SnazPad::Repeat Nav;
     SnazPad::Trigger LT,RT;
+    // The trigger that is drawing pieces, -1 left, 1 right.
+    int Brush=0;
     float MouseX=0.f,MouseY=0.f;
     bool bMouseKnown=false;
     bool bWaitForNeutral=false;

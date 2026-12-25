@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {monster, band} from '../src/snazzimon.js'
-import {snake} from '../src/pets.js'
+import {snake,mammal} from '../src/pets.js'
 
 const heads = {
   bowery:['rave',.946], magic:['abra',1.257], jim:['beetel',1.221],
@@ -80,6 +80,39 @@ test('Spookerton keeps the story unlock, head and flick pivots, and one banded c
   assert.ok(path.every(p=>p.y>=p.h/2-.001))
   assert.ok(path.filter((p,i)=>i && path[i-1].color!==p.color).length>20)
   checkPortrait(spook)
+})
+
+test('Spookerton speaks with a hinged jaw that hides his two fangs while it is shut',()=>{
+  const spook=snake(), jaw=get(spook,'jaw'), chin=jaw.parts[0]
+  assert.equal(jaw.parent,'head')
+  const front=chin.z+chin.d/2
+  // The hinge is well behind the lips, so the front opens the furthest.
+  assert.ok(front-jaw.z>.18 && jaw.z>get(spook,'head').z)
+  const fangs=get(spook,'head').parts.filter(p=>p.color==='#fffaf0' && p.shape==='lock')
+  assert.equal(fangs.length,2)
+  assert.ok((fangs[0].x-jaw.x)*(fangs[1].x-jaw.x)<0)
+  for(const f of fangs) {
+    // Inside the chin at every height below the lip, and clear of its rim
+    // once the jaw has turned by the 9 degrees of an ordinary syllable.
+    const tip=f.y-f.w/2
+    assert.ok(((f.x-chin.x)/(chin.w/2))**2+((f.z+.008-chin.z)/(chin.d/2))**2+((tip-chin.y)/(chin.h/2))**2<1)
+    assert.ok(tip>jaw.y-(f.z-jaw.z)*Math.sin(9*Math.PI/180))
+  }
+})
+
+test('Ada raises two arched brows that hang on her head, clear of both eyes',()=>{
+  const ada=mammal('ada','coney',0,0), brow=get(ada,'brow'), lids=get(ada,'lids')
+  assert.equal(brow.parent,'head')
+  assert.deepEqual(pos(brow),pos(lids))
+  assert.ok(!get(ada,'head').parts.some(p=>p.color===brow.parts[0].color),'One pair of brows')
+  for(const s of [-1,1]) {
+    const side=brow.parts.filter(p=>p.x*s>0), eye=get(ada,'head').parts.find(p=>p.cut && p.x*s>.1)
+    assert.ok(side.length>=4 && eye)
+    const top=Math.max(...side.map(p=>p.y))
+    assert.ok(side.every(p=>p.y-p.h/2>eye.y+eye.h/2-.01))
+    // Arched, with neither end pulled down into a scowl.
+    assert.ok(top>side.filter(p=>p.shape==='lock')[0].y)
+  }
 })
 
 test('All six venues retain distinct lead, drummer and rhythm portraits and animated props',()=>{

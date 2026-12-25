@@ -17,13 +17,18 @@ namespace SnazShopMaterials
         {
             B.Parts.Emplace(FVector(X,Y,Z), FVector(W,D,H), Paint, bLit);
         };
+        // Paint is opaque, so its alpha carries a finish from
+        // src/world/surfaces.js, counted down from 255 as in the bake.
+        auto Finish = [](FColor Paint, uint8 Id) { Paint.A = 255-Id; return Paint; };
 
         if (Index == 0)
         {
             B.Id = TEXT("shop_metro");
             B.Name = TEXT("Mint Metro");
             B.Color = FColor(68,199,171);
-            const FColor Grout(247,239,196), Jade(34,148,140), Glaze(106,224,195);
+            B.Line = TEXT("Every station should be so lucky.");
+            const FColor Grout(247,239,196), Mint=Finish(B.Color,6);
+            const FColor Jade=Finish(FColor(34,148,140),6), Glaze=Finish(FColor(106,224,195),6);
             // Offset the vertical joints by half a tile on alternating courses.
             Box(0,0,49.5,96,96,99,Grout);
             for (int32 Row=0; Row<4; ++Row)
@@ -34,7 +39,7 @@ namespace SnazShopMaterials
                 {
                     const double Length = 46. - Side*Seam;
                     const double Mid = (Seam + Side*48.) * .5;
-                    const FColor Shade = (Row + Side + 1)%3 == 0 ? Jade : B.Color;
+                    const FColor Shade = (Row + Side + 1)%3 == 0 ? Jade : Mint;
                     for (int32 Face : {-1,1})
                     {
                         Box(49*Face,Mid,Z,2,Length,22,Shade);
@@ -44,15 +49,16 @@ namespace SnazShopMaterials
             }
             // Cap the floor-facing side with four square glazed tiles.
             for (int32 I : {-1,1}) for (int32 J : {-1,1})
-                Box(24*I,24*J,99.5,46,46,1,I==J ? Glaze : B.Color);
+                Box(24*I,24*J,99.5,46,46,1,I==J ? Glaze : Mint);
         }
         else if (Index == 1)
         {
             B.Id = TEXT("shop_terrazzo");
             B.Name = TEXT("Rose Terrazzo");
             B.Color = FColor(223,115,151);
+            B.Line = TEXT("Pink underfoot, gold in the cracks.");
             const FColor Blush(255,186,184), Cream(255,235,208), Berry(124,41,86), Brass(246,176,77);
-            Box(0,0,49,99,99,98,B.Color);
+            Box(0,0,49,99,99,98,Finish(B.Color,26));
             Box(0,0,98.75,100,100,1.5,Blush);
             for (int32 Face : {-1,1})
             {
@@ -82,7 +88,12 @@ namespace SnazShopMaterials
             B.Id = TEXT("shop_lantern");
             B.Name = TEXT("Star Lantern");
             B.Color = FColor(86,67,157);
-            const FColor Brass(235,156,65), Gold(255,214,85), Ivory(255,240,182), Ink(44,31,86);
+            B.Line = TEXT("Four stars, one switch.");
+            B.Use = TEXT("lamp");
+            B.Shine = FColor(255,214,85);
+            B.ShineRange = 480.f;
+            B.ShineHeight = 90.f;
+            const FColor Brass=Finish(FColor(235,156,65),5), Gold(255,214,85), Ivory(255,240,182), Ink(44,31,86);
             Box(0,0,50,96,96,84,B.Color);
             for (int32 Side : {-1,1})
             {
@@ -108,6 +119,7 @@ namespace SnazShopMaterials
                 }
             }
         }
+        B.Key = B.Color;
         return B;
     }
 }

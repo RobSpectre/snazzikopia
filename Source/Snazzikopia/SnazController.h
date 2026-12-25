@@ -12,6 +12,8 @@
 #include "SnazPerformance.h"
 #include "SnazGamepad.h"
 #include "SnazHome.h"
+#include "SnazHouse.h"
+#include "SnazEvening.h"
 #include "SnazController.generated.h"
 
 class ASnazCity;
@@ -38,7 +40,19 @@ public:
     void Action(FName Id, int32 Value=0);
     void CompleteActivity(FName Id, const FString& Result);
     void Notify(const FString& Text);
+    // A trick of the trade, told once in her life and never over something else.
+    enum ELesson { RowLesson=1, CopyLesson=2, PaintLesson=4 };
+    bool Teach(ELesson What, const TCHAR* Keys, const TCHAR* Buttons);
+    int32 Taught = 0;
     void FinishEncounter(FName Id);
+    // Whether winning this encounter is what moves the date along.
+    bool DueNow(FName Stop) const;
+    // What a rival still has to say once the fight is won.
+    void Aftermath(FName Stop);
+    // One line from whoever stands at Place, after a game. It changes nothing.
+    void Remark(FName Place, const FString& Words);
+    // Caught is a friend won a moment ago, whose party is still going on.
+    void SaveDate(FName Caught=NAME_None);
     friend class FSnazShop;
     FSnazShop Shop;
     friend class FSnazStreet;
@@ -46,6 +60,11 @@ public:
     FSnazBattle Battle;
     FSnazGamepad Pad;
     FSnazHome Home;
+    friend struct FSnazHouse;
+    FSnazHouse House;
+    friend struct FSnazEvening;
+    FSnazEvening Evening;
+    friend class ASnazPawn; // the camera asks whose conversation it is
     bool bGamepad=false;
     bool bIntroPlaying=true;
     bool bTemporaryPreview() const { return bTemporarySession; }
@@ -65,11 +84,18 @@ public:
     bool bVoice = false, bListening = false, bMuted = false;
     bool bCanChangeView = false;
     bool bShowCups = false;
-private:
+    // Drawn large across the screen, with nothing else on it. See Banner() in SnazBattleHUD.inl.
+    FString Banner, BannerNote;
     FSnazActivities Games;
+private:
     FSnazPark Park;
     int32 NearbyAttraction=INDEX_NONE;
+    // The mouse button that placed or erased a piece, for as long as it is held.
+    FKey Brush;
     FName Nearby, Conversation, ReturnTo, AfterTalk;
+    // The friend whose fight she left after hearing the whole scene.
+    FName Challenged;
+    FString Challenger;
     void TickStreetSound(float Dt);
     float RevDelay=0.f, SkidDelay=0.f, SirenDelay=0.f;
     bool bWasOnBus=false, bWasDriving=false, bWasSliding=false;
@@ -103,9 +129,10 @@ private:
     void Talk(FName Id);
     void Advance();
     void UpdateVoice(float Dt);
+    void Lessons(float Dt);
+    float LessonRest = 45.f;
     void Refresh();
     void LoadDate();
-    void SaveDate();
     void Stage(FName Id);
     bool RunSmokeCheck();
     void HandleInput();
@@ -130,4 +157,22 @@ public:
     int32 BestMarathonCentiseconds = 0;
     UPROPERTY(SaveGame)
     int32 BestGolfStrokes = 0;
+
+    // The evening's own progress, one bit each. See SnazEvening.h.
+    UPROPERTY(SaveGame)
+    int32 Baubles = 0;
+    UPROPERTY(SaveGame)
+    int32 Favors = 0;
+    UPROPERTY(SaveGame)
+    int32 Keepsakes = 0;
+    UPROPERTY(SaveGame)
+    int32 HouseList = 0;
+    UPROPERTY(SaveGame)
+    int32 GateNotes = 0;
+    // The eight wishes the pets have for her house. An older journal has none.
+    UPROPERTY(SaveGame)
+    int32 HouseRules = 0;
+    // The building tricks she has been told, one bit each.
+    UPROPERTY(SaveGame)
+    int32 Taught = 0;
 };

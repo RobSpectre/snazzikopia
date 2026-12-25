@@ -2,13 +2,25 @@
 #include "SnazIntro.h"
 #include "SnazController.h"
 #include "SnazGrid.h"
+#include "SnazHouseRules.h"
 #include "SnazPawn.h"
 #include "SnazPets.h"
+#include "SnazStaff.h"
+#include "SnazCrowd.h"
+#include "SnazStreetLife.h"
+#include "SnazRink.h"
+#include "SnazMotion.h"
 #include "SnazSweep.h"
 #include "SnazPerformance.h"
+#include "SnazMeshBatch.h"
 #include "Components/DirectionalLightComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Async/ParallelFor.h"
+#include "Hash/CityHash.h"
 #include "Dom/JsonObject.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Engine/Level.h"
 #include "Components/ModelComponent.h"
@@ -19,154 +31,8 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Sound/SoundBase.h"
-
-namespace SnazData
-{
-    using FObj = TSharedPtr<FJsonObject>;
-    using FRow = TArray<TSharedPtr<FJsonValue>>;
-    FVector Point(const FRow& A, int32 I=0)
-    {
-        return FVector(A[I]->AsNumber(), A[I+1]->AsNumber(), A[I+2]->AsNumber());
-    }
-
-    FSnazPart Part(const FRow& A)
-    {
-        FSnazPart P(Point(A),Point(A,3),FColor::FromHex(A[6]->AsString()),A[7]->AsBool());
-        if (A.Num() >= 10)
-            P.Rotation = FQuat(FVector::UpVector,-A[8]->AsNumber()) * FQuat(FVector::ForwardVector,A[9]->AsNumber());
-        if (A.Num() >= 11) P.Shape=uint8(A[10]->AsNumber());
-        return P;
-    }
-
-    TArray<FSnazPart> Parts(const FObj& Record)
-    {
-        TArray<FSnazPart> Result;
-        for (const auto& V : Record->GetArrayField(TEXT("parts"))) Result.Add(Part(V->AsArray()));
-        return Result;
-    }
-
-    FName Key(const FObj& Record)
-    {
-        return FName(*Record->GetStringField(TEXT("id")));
-    }
-
-    FIntPoint Bin(FVector Pos)
-    {
-        return {FMath::FloorToInt32(Pos.X/500.), FMath::FloorToInt32(Pos.Y/500.)};
-    }
-
-    // Flat normals and one section per chunk keep each material draw batched.
-    // The scalar in UV0 modulates light emitted by lamps, neon and snow.
-    struct FBatch
-    {
-        bool bDistantStars=false;
-        TArray<FVector> Pos, Normals;
-        TArray<int32> Indices;
-        TArray<FVector2D> UV;
-        TArray<FColor> Colors;
-        void Vertex(const FSnazPart& P,const FVector& V,const FVector& N)
-        {
-            Pos.Add(P.Center+P.Rotation.RotateVector(V));
-            Normals.Add(P.Rotation.RotateVector(N.GetSafeNormal()));
-            Colors.Add(P.Color);
-            UV.Emplace(P.bGlow?2.6:.16,0.);
-        }
-        void Curved(const FSnazPart& P)
-        {
-            const FVector H=P.Size*.5;
-            const bool bPipe=P.Shape==2, bSoft=P.Shape==3, bCone=P.Shape==4, bLock=P.Shape==5;
-            const int32 Around=(bDistantStars && H.GetMax()<75.)?8:SnazQuality::Segments(bPipe,H.GetMax());
-            const int32 Rings=(bPipe || bCone)?1:(Around/2);
-            const int32 Start=Pos.Num();
-            auto Smooth=[bSoft](double A)
-            {
-                if (FMath::Abs(A)<1.e-6) return 0.;
-                return bSoft ? (A<0.?-1.:1.)*FMath::Sqrt(FMath::Abs(A)) : A;
-            };
-            for (int32 J=0; J<=Rings; ++J)
-            {
-                const double V=UE_DOUBLE_PI*(double(J)/Rings-.5);
-                const double R=bCone?(J?0.:1.):(bPipe?1.:FMath::Cos(V));
-                for (int32 I=0; I<Around; ++I)
-                {
-                    const double U=I*2.*UE_DOUBLE_PI/Around;
-                    // Circumference around +Y, the original model's horizontal X.
-                    FVector Unit(Smooth(R*FMath::Sin(U)),Smooth(FMath::Sin(V)),Smooth(R*FMath::Cos(U)));
-                    FVector N=bSoft?Unit*Unit*Unit:Unit;
-                    if (bLock)
-                    {
-                        // A swept lock has a rounded root, its widest section
-                        // one third of the way along, and a pointed end.
-                        // Differentiate both radius and bend for smooth normals.
-                        const double T=.5*(1.+Unit.Y);
-                        const double Root=FMath::Sqrt(6.75*T);
-                        const double Radius=Root*(1.-T);
-                        const double C=FMath::Cos(U), S=FMath::Sin(U);
-                        Unit=FVector(S*Radius,Unit.Y,C*Radius+1.36*T*(1.-T));
-                        N=J==0 ? FVector(0,-1,0) :
-                            FVector(S,-.5*(1.36*(1.-2.*T)*C+3.375*(1.-3.*T)/Root),C);
-                    }
-                    if (bPipe) N.Y=0.;
-                    if (bCone)
-                    {
-                        // Radius falls from one to zero over two half-lengths.
-                        // Each tip vertex shades the midpoint of its own sector.
-                        const double Angle=J?U-UE_DOUBLE_PI/Around:U;
-                        N=FVector(FMath::Sin(Angle),.5,FMath::Cos(Angle));
-                    }
-                    Vertex(P,H*Unit,N/H);
-                    if (!J) continue;
-                    const int32 A=Start+(J-1)*Around+I, B=Start+(J-1)*Around+(I+1)%Around;
-                    if (J!=1 || bPipe || bCone) for (int32 T : {A,B+Around,B}) Indices.Add(T);
-                    if (J!=Rings || bPipe) for (int32 T : {A,A+Around,B+Around}) Indices.Add(T);
-                }
-            }
-            if (bPipe || bCone) for (int32 S : {-1,1})
-            {
-                if (bCone && S>0) continue;
-                const int32 Center=Pos.Num();
-                const FVector N(0,S,0);
-                Vertex(P,FVector(0,S*H.Y,0),N);
-                for (int32 I=0; I<Around; ++I)
-                {
-                    const double U=I*2.*UE_DOUBLE_PI/Around;
-                    Vertex(P,FVector(H.X*FMath::Sin(U),S*H.Y,H.Z*FMath::Cos(U)),N);
-                    const int32 A=Center+1+I, B=Center+1+(I+1)%Around;
-                    Indices.Add(Center);
-                    Indices.Add(S>0?B:A);
-                    Indices.Add(S>0?A:B);
-                }
-            }
-        }
-        void Box(const FSnazPart& P, bool bPrint=false)
-        {
-            if (P.Shape) { Curved(P); return; }
-            const FVector Half = P.Size * .5;
-            const FVector Axis[3] = {P.Rotation.GetAxisX(),P.Rotation.GetAxisY(),P.Rotation.GetAxisZ()};
-            for (int32 I=0; I<3; ++I)
-            {
-                const int32 U=(I+1)%3, V=(I+2)%3;
-                for (int32 Sign : {-1,1})
-                {
-                    // Marquee lettering sits 1 mm above a solid backing. Its
-                    // front is local -X, including on rotated facades.
-                    if (bPrint && (I!=0 || Sign>0)) continue;
-                    const FVector Normal=Axis[I]*Sign;
-                    const FVector Face=P.Center+Normal*Half[I], A=Axis[U]*(Sign*Half[U]), B=Axis[V]*Half[V];
-                    const int32 Base=Pos.Num();
-                    Pos.Add(Face-A-B); Pos.Add(Face+A-B); Pos.Add(Face+A+B); Pos.Add(Face-A+B);
-                    for (int32 Corner=0; Corner<4; ++Corner)
-                    {
-                        Normals.Add(Normal);
-                        Colors.Add(P.Color);
-                        UV.Emplace(P.bGlow ? 2.6 : .16,0.);
-                    }
-                    for (int32 Index : {0,2,1,0,3,2}) Indices.Add(Base+Index);
-                }
-            }
-        }
-    };
-}
+#include "StaticMeshResources.h"
+#include "UObject/Package.h"
 
 #include "SnazLetter.inl"
 
@@ -174,6 +40,8 @@ ASnazCity::ASnazCity()
 {
     PrimaryActorTick.bCanEverTick = true;
     SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("NewYork")));
+    // The town itself stays put. Everything that moves is a movable child.
+    GetRootComponent()->SetMobility(EComponentMobility::Static);
 }
 
 USceneComponent* ASnazCity::Node(USceneComponent* Parent, FVector Offset)
@@ -185,27 +53,57 @@ USceneComponent* ASnazCity::Node(USceneComponent* Parent, FVector Offset)
     return C;
 }
 
+UStaticMeshComponent* ASnazCity::Place(UStaticMesh* Mesh, FVector Origin, bool bStill)
+{
+    auto* C=NewObject<UStaticMeshComponent>(this);
+    C->SetMobility(bStill ? EComponentMobility::Static : EComponentMobility::Movable);
+    C->SetupAttachment(GetRootComponent());
+    C->SetRelativeLocation(Origin);
+    C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    C->SetGenerateOverlapEvents(false);
+    C->SetCanEverAffectNavigation(false);
+    C->bReceivesDecals=false;
+    if (Mesh) C->SetStaticMesh(Mesh);
+    C->RegisterComponent();
+    return C;
+}
+
+UStaticMeshComponent* ASnazCity::Sculpt(FName Id, FVector Origin)
+{
+    auto* Mesh=SnazMesh::Find(Id);
+    return Mesh ? Place(Mesh,Origin) : nullptr;
+}
+
 USceneComponent* ASnazCity::Prop(const TArray<FSnazPart>& Parts, FVector Origin, bool bSky, bool bMarquee)
 {
+    if (Parts.IsEmpty()) return Place(nullptr,Origin);
     SnazData::FBatch Batch;
     Batch.bDistantStars=bSky && SnazQuality::Handheld();
-    const bool bFlat=bMarquee && SnazQuality::Handheld();
-    const int32 Verts=bFlat?20+4*Parts.Num():Parts.Num()*24;
-    Batch.Pos.Reserve(Verts);
-    Batch.Normals.Reserve(Verts);
-    Batch.UV.Reserve(Verts);
-    Batch.Colors.Reserve(Verts);
-    Batch.Indices.Reserve(Verts*3/2);
-    for (int32 I=0;I<Parts.Num();++I) Batch.Box(Parts[I],bFlat && I>0);
-    auto* Mesh=NewObject<UProceduralMeshComponent>(this);
-    Mesh->SetupAttachment(GetRootComponent());
-    Mesh->SetRelativeLocation(Origin);
-    Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-    Mesh->SetCanEverAffectNavigation(false);
-    Mesh->SetMaterial(0,Paint);
-    if (!Batch.Pos.IsEmpty()) Mesh->CreateMeshSection(0,Batch.Pos,Batch.Indices,Batch.Normals,Batch.UV,Batch.Colors,TArray<FProcMeshTangent>(),false);
-    Mesh->RegisterComponent();
-    return Mesh;
+    TArray<float> Print;
+    Print.Reserve(Parts.Num()*13);
+    for (const auto& P : Parts)
+    {
+        for (const FVector& V : {P.Center,P.Size}) Print.Append({float(V.X),float(V.Y),float(V.Z)});
+        Print.Append({float(P.Rotation.X),float(P.Rotation.Y),float(P.Rotation.Z),float(P.Rotation.W)});
+        Print.Append({float(P.Color.R*65536+P.Color.G*256+P.Color.B),float(P.Color.A),float(P.Shape*4+P.bGlow*2+P.bPrint)});
+    }
+    const uint64 Stamp=CityHash64WithSeed(reinterpret_cast<const char*>(Print.GetData()),Print.Num()*sizeof(float),(bSky?2:0)+(bMarquee?1:0));
+    TObjectPtr<UStaticMesh>& Mesh=PropMeshes.FindOrAdd(Stamp);
+    if (!Mesh)
+    {
+        const bool bFlat=bMarquee && SnazQuality::Handheld();
+        Batch.Vertices.Reserve(Parts.Num()*24);
+        Batch.Indices.Reserve(Parts.Num()*36);
+        for (int32 I=0;I<Parts.Num();++I)
+        {
+            FSnazPart P=Parts[I];
+            P.bPrint|=bFlat && I>0;
+            Batch.Box(P);
+        }
+        const SnazMesh::FGeometry* Lod=&Batch;
+        Mesh=SnazMesh::Finish(SnazMesh::Cook(MakeArrayView(&Lod,1)),Paint);
+    }
+    return Place(Mesh,Origin);
 }
 
 void ASnazCity::RemoveBlock(USceneComponent* Component)
@@ -213,10 +111,40 @@ void ASnazCity::RemoveBlock(USceneComponent* Component)
     if (IsValid(Component)) Component->DestroyComponent();
 }
 
-USceneComponent* ASnazCity::MakeBlock(FName Id, FVector BottomCenter, int32 QuarterTurns, bool bGhost)
+void ASnazCity::Dress(USceneComponent* Piece, const FSnazBlock& Block, uint8 Dye, uint8 State) const
+{
+    auto* Skin=Cast<UStaticMeshComponent>(Piece);
+    if (!Skin) return;
+    if (!Block.Mesh.IsNone() && !Block.Alt.IsNone())
+    {
+        // A sculpt can change its shape. One made of parts stays as it is.
+        auto* Usual=SnazMesh::Find(Block.Mesh);
+        auto* Other=SnazMesh::Find(Block.Alt);
+        if (Usual && Other) Skin->SetStaticMesh(State==1 ? Other : Usual);
+    }
+    // M_Snaz does the rest from eight numbers per piece, so a dyed or dark
+    // copy costs no mesh of its own. All zero looks as authored.
+    const bool bDark=State==1 && SnazHouse::GoesDark(SnazHouse::Tag(TCHAR_TO_ANSI(*Block.Use.ToString())));
+    const FColor Tint=Dye && Dye<=SnazHouse::Dyes ? FColor(SnazHouse::DyeColor(Dye)|0xff000000u) : FColor::Black;
+    const float Data[]={bDark?1.f:0.f,Tint.R/255.f,Tint.G/255.f,Tint.B/255.f,Dye?1.f:0.f,
+        Block.Key.R/255.f,Block.Key.G/255.f,Block.Key.B/255.f};
+    for (int32 I=0; I<UE_ARRAY_COUNT(Data); ++I) Skin->SetCustomPrimitiveDataFloat(I,Dye || bDark ? Data[I] : 0.f);
+}
+
+USceneComponent* ASnazCity::MakeBlock(FName Id, FVector BottomCenter, int32 QuarterTurns, bool bGhost,
+    uint8 Dye, uint8 State)
 {
     const FSnazBlock* Block = FindBlock(Id);
     if (!Block) return nullptr;
+    const FRotator Facing(0,90.*QuarterTurns,0);
+    if (!bGhost && !Block->Mesh.IsNone())
+        if (auto* Figure=Sculpt(Block->Mesh,BottomCenter+Facing.RotateVector(Block->MeshAt)))
+        {
+            Figure->SetRelativeRotation(Facing);
+            Figure->SetRelativeScale3D(FVector(Block->MeshScale));
+            Dress(Figure,*Block,Dye,State);
+            return Figure;
+        }
     TArray<FSnazPart> Outline;
     if (bGhost && !Block->Members.IsEmpty())
     {
@@ -258,8 +186,9 @@ USceneComponent* ASnazCity::MakeBlock(FName Id, FVector BottomCenter, int32 Quar
         }
     }
     auto* Mesh=Prop(bGhost?Outline:Block->Parts,BottomCenter);
-    Mesh->SetRelativeRotation(FRotator(0,90.*QuarterTurns,0));
-    if (bGhost) CastChecked<UProceduralMeshComponent>(Mesh)->SetCastShadow(false);
+    Mesh->SetRelativeRotation(Facing);
+    if (bGhost) CastChecked<UPrimitiveComponent>(Mesh)->SetCastShadow(false);
+    else Dress(Mesh,*Block,Dye,State);
     return Mesh;
 }
 
@@ -307,6 +236,9 @@ bool ASnazCity::Generate(ASnazPawn* Player)
             }
     }
     Hero=Player;
+    // Everyone here finds the way with their own routes. The engine's
+    // navigation has nothing to do and still asks for time every frame.
+    GetWorld()->SetNavigationSystem(nullptr);
     FString Payload;
     SnazData::FObj Data;
     if (!FFileHelper::LoadFileToString(Payload,*(FPaths::ProjectContentDir()/TEXT("Data/City.json"))) ||
@@ -327,6 +259,34 @@ bool ASnazCity::Generate(ASnazPawn* Player)
         B.bSolid=Row->GetBoolField(TEXT("solid"));
         B.Height=Row->GetNumberField(TEXT("height"));
         B.Parts=SnazData::Parts(Row);
+        // Everything below arrived later, so an older bake still runs.
+        const auto Name=[&](const TCHAR* Field)
+        {
+            FString Text;
+            return Row->TryGetStringField(Field,Text) && !Text.IsEmpty() ? FName(*Text) : FName();
+        };
+        const auto Ink=[](const SnazData::FObj& From,const TCHAR* Field,FColor Default)
+        {
+            FString Text;
+            return From->TryGetStringField(Field,Text) ? FColor::FromHex(Text) : Default;
+        };
+        B.Mesh=Name(TEXT("mesh"));
+        B.Alt=Name(TEXT("alt"));
+        B.Use=Name(TEXT("use"));
+        Row->TryGetNumberField(TEXT("scale"),B.MeshScale);
+        Row->TryGetNumberField(TEXT("seat"),B.Seat);
+        Row->TryGetStringField(TEXT("line"),B.Line);
+        Row->TryGetBoolField(TEXT("keepsake"),B.bKeepsake);
+        const SnazData::FRow* At=nullptr;
+        if (Row->TryGetArrayField(TEXT("at"),At) && At->Num()==3) B.MeshAt=SnazData::Point(*At);
+        B.Key=Ink(Row,TEXT("tint"),B.Color);
+        const SnazData::FObj* Light=nullptr;
+        if (Row->TryGetObjectField(TEXT("light"),Light))
+        {
+            B.Shine=Ink(*Light,TEXT("color"),B.Color);
+            (*Light)->TryGetNumberField(TEXT("radius"),B.ShineRange);
+            (*Light)->TryGetNumberField(TEXT("y"),B.ShineHeight);
+        }
     }
     for (const auto& V : Data->GetArrayField(TEXT("kits")))
     {
@@ -335,6 +295,7 @@ bool ASnazCity::Generate(ASnazPawn* Player)
         Kit.Id=SnazData::Key(Row);
         Kit.Name=Row->GetStringField(TEXT("name"));
         Kit.Category=TEXT("Kits");
+        Row->TryGetStringField(TEXT("line"),Kit.Line);
         Kit.Parts=SnazData::Parts(Row);
         Kit.Color=FColor(255,88,145);
         TSet<FIntVector> Cells;
@@ -423,9 +384,26 @@ bool ASnazCity::Generate(ASnazPawn* Player)
         !FindPlace(TEXT("sideshow")) || !FindPlace(TEXT("luna")) || Tasks.Num()!=Date.Num()) return false;
     for (FName Stop : Date)
         if (!FindPlace(Stop) || !Script.Contains(Stop)) return false;
+    const double Began=FPlatformTime::Seconds();
+    // Without the cast everybody is invisible, but the walls still stop you.
+    if (!SnazMesh::Load(Paint)) return false;
     LoadCity(Data);
+    LoadProps(Data);
+    const double Built=FPlatformTime::Seconds();
     Pets=MakeShared<FSnazPets>();
     LoadActors(Data);
+    Staff=MakeShared<FSnazStaff>();
+    Staff->Load(*this,Player,Data);
+    Crowd=MakeShared<FSnazCrowd>();
+    Crowd->Load(*this,Player,Data);
+    Life=MakeShared<FSnazStreetLife>();
+    Life->Load(*this,Player,Data);
+    Rink=MakeShared<FSnazRink>();
+    Rink->Load(*this,Player,Data);
+    Shore=MakeShared<FSnazShore>();
+    Shore->Load(*this,Player,Data);
+    UE_LOG(LogTemp,Display,TEXT("Snazzikopia built %d blocks and %d cutaways in %.0f ms, %d rigs in %.0f ms"),
+        CityBlocks.Num(),Slices.Num(),(Built-Began)*1000.,Rigs.Num(),(FPlatformTime::Seconds()-Built)*1000.);
     Illuminate(Data);
     return !Blocks.IsEmpty() && !Date.IsEmpty() && !Rigs.IsEmpty();
 }
@@ -437,10 +415,11 @@ void ASnazCity::LoadCity(const TSharedPtr<FJsonObject>& Data)
     {
         const auto& G=V->AsObject();
         auto* Parent=Pivots.FindRef(FName(*G->GetStringField(TEXT("parent"))));
-        const FVector Pivot=Point(G->GetArrayField(TEXT("pos")));
+        const FVector Pivot=SnazData::Point(G->GetArrayField(TEXT("pos")));
         USceneComponent* Hub=Node(Parent?Parent:GetRootComponent(),Parent?Pivot-Parent->GetComponentLocation():Pivot);
         Pivots.Add(Key(G),Hub);
         Wheels.Add(FSpin{Hub,float(G->GetNumberField(TEXT("speed"))),FName(*G->GetStringField(TEXT("axis"))),Pivot,INDEX_NONE});
+        Wheels.Last().Voyage=SnazRail::Chart(G);
     }
     for (const auto& V : Data->GetArrayField(TEXT("attractions")))
     {
@@ -450,10 +429,10 @@ void ASnazCity::LoadCity(const TSharedPtr<FJsonObject>& Data)
         Ride.Name=Row->GetStringField(TEXT("name"));
         Ride.Kind=FName(*Row->GetStringField(TEXT("kind")));
         Ride.Group=FName(*Row->GetStringField(TEXT("group")));
-        Ride.Position=Point(Row->GetArrayField(TEXT("pos")));
+        Ride.Position=SnazData::Point(Row->GetArrayField(TEXT("pos")));
         auto* Hub=Pivots.FindRef(Ride.Group);
-        Ride.SeatOffset=Point(Row->GetArrayField(TEXT("seat")))-(Hub?Hub->GetComponentLocation():FVector::ZeroVector);
-        for (const auto& P : Row->GetArrayField(TEXT("circuit"))) Ride.Circuit.Add(Point(P->AsArray()));
+        Ride.SeatOffset=SnazData::Point(Row->GetArrayField(TEXT("seat")))-(Hub?Hub->GetComponentLocation():FVector::ZeroVector);
+        for (const auto& P : Row->GetArrayField(TEXT("circuit"))) Ride.Circuit.Add(SnazData::Point(P->AsArray()));
         if (Hub && Ride.Circuit.Num()>=2)
         {
             Ride.Arc.Add(0.);
@@ -467,7 +446,7 @@ void ASnazCity::LoadCity(const TSharedPtr<FJsonObject>& Data)
     }
     for (const auto& P : Data->GetArrayField(TEXT("cyclone")))
     {
-        Track.Add(Point(P->AsArray()));
+        Track.Add(SnazData::Point(P->AsArray()));
         Speeds.Add(P->AsArray()[3]->AsNumber());
         Banks.Add(P->AsArray().Num()>=5?P->AsArray()[4]->AsNumber():0.);
     }
@@ -487,468 +466,365 @@ void ASnazCity::LoadCity(const TSharedPtr<FJsonObject>& Data)
         WheelBounds=FBox(Center-Reach,Center+Reach);
         Slices.Add({Wheel,WheelBounds});
     }
+    // Everything that never moves is baked in parallel. Tiles below knee
+    // height need no cutaway, so they merge into large ones, and so do the
+    // curbs, paint and wide floors of a taller tile. The rest of a taller
+    // tile keeps its own mesh for the cutaway and also joins a merged block,
+    // which is the one drawn while nothing in it is cut.
+    constexpr double Block=2400., Knee=150., Curb=20., Floor=300.;
+    struct FJob
+    {
+        TArray<FSnazPart> Parts;
+        FVector Origin=FVector::ZeroVector;
+        FBox Bounds=FBox(ForceInit);
+        USceneComponent* Hub=nullptr;
+        bool bStars=false, bShadow=true, bCut=false;
+        int32 Block=INDEX_NONE;
+        int32 FirstBlocker=0, NumBlockers=0;
+        FBatch Batch;
+        TUniquePtr<FStaticMeshRenderData> Mesh;
+    };
+    TArray<FJob> Jobs;
+    TMap<FIntPoint,TArray<FSnazPart>> Ground;
+    TArray<FSnazPart> Foundations, Still;
+    TMap<FIntPoint,int32> BlockAt;
+    const auto Tile=[Block](const FVector& P)
+    {
+        return FIntPoint(FMath::FloorToInt32(P.X/Block),FMath::FloorToInt32(P.Y/Block));
+    };
+    const bool Low=SnazQuality::Handheld();
     for (const auto& V : Data->GetArrayField(TEXT("regions")))
     {
         const auto& R=V->AsObject();
-        auto* Hub=Pivots.FindRef(FName(*R->GetStringField(TEXT("group"))));
-        auto Boxes=Parts(R);
-        FBox Bounds(ForceInit);
-        for (const auto& P : Boxes)
+        FJob Job;
+        Job.Hub=Pivots.FindRef(FName(*R->GetStringField(TEXT("group"))));
+        Job.Parts=Parts(R);
+        const bool bSky=R->HasField(TEXT("sky")), bSign=R->HasField(TEXT("marquee"));
+        const auto Extent=[](const FSnazPart& P)
         {
             // Project the oriented half axes before cutting away a street
             // section. Long rails and awnings often run along the other axis.
             const FVector H=P.Size*.5;
-            const FVector Extent=P.Rotation.GetAxisX().GetAbs()*H.X
-                                +P.Rotation.GetAxisY().GetAbs()*H.Y
-                                +P.Rotation.GetAxisZ().GetAbs()*H.Z;
-            Bounds+=P.Center-Extent;
-            Bounds+=P.Center+Extent;
+            return P.Rotation.GetAxisX().GetAbs()*H.X
+                  +P.Rotation.GetAxisY().GetAbs()*H.Y
+                  +P.Rotation.GetAxisZ().GetAbs()*H.Z;
+        };
+        for (const auto& P : Job.Parts)
+        {
+            Job.Bounds+=P.Center-Extent(P);
+            Job.Bounds+=P.Center+Extent(P);
         }
-        const FVector Center=Hub?Hub->GetComponentLocation():Bounds.GetCenter();
-        for (auto& P : Boxes) P.Center-=Center;
-        auto* Mesh=Prop(Boxes,Center,R->HasField(TEXT("sky")),R->HasField(TEXT("marquee")));
-        if (R->HasField(TEXT("sky"))) CastChecked<UProceduralMeshComponent>(Mesh)->SetCastShadow(false);
-        else if (Hub) Mesh->AttachToComponent(Hub,FAttachmentTransformRules::KeepWorldTransform);
+        // Signs show one face per painted stroke on the smaller screen.
+        if (bSign && Low) for (int32 I=1; I<Job.Parts.Num(); ++I) Job.Parts[I].bPrint=true;
+        if (!bSky && !Job.Hub)
+        {
+            // Lettering is too thin to shade the wall behind it.
+            if (bSign) Still.Append(Job.Parts.GetData(),FMath::Min(1,Job.Parts.Num()));
+            else Still.Append(Job.Parts);
+        }
+        Job.Origin=Job.Hub ? Job.Hub->GetComponentLocation() : Job.Bounds.GetCenter();
+        if (bSky) { Job.bStars=Low; Job.bShadow=false; }
+        else if (Job.Hub) {}
         else if (WheelBounds.IsValid && R->HasField(TEXT("cutaway")) && R->GetStringField(TEXT("cutaway"))==TEXT("wheel"))
-            Slices.Add({Mesh,WheelBounds});
-        else if (Bounds.Max.Z>150.) Slices.Add({Mesh,Bounds});
+        {
+            Job.bCut=true;
+            Job.Bounds=WheelBounds;
+        }
+        else
+        {
+            const bool bTall=Job.Bounds.Max.Z>Knee, bRail=!bTall && Job.Bounds.Max.Z>Waist;
+            // The subway stairs are nothing without the walls around them.
+            const bool bWhole=R->HasField(TEXT("whole"));
+            TArray<FSnazPart> High;
+            const auto Obstruct=[&](const FSnazPart& P)
+            {
+                const FVector Half=Extent(P);
+                if (P.Center.Z+Half.Z>Shin) Blockers.Add({FBox3f(FVector3f(P.Center-Half),FVector3f(P.Center+Half))});
+            };
+            for (const auto& P : Job.Parts)
+            {
+                // Shelves, bottles and tables go with the wall they stand at.
+                // Left behind, they would hang in the air.
+                const FVector Half=Extent(P);
+                const double Top=P.Center.Z+Half.Z;
+                const bool bFloor=Top<=Curb || (Top<=Knee && FMath::Min(Half.X,Half.Y)*2.>=Floor);
+                const bool bHigh=bWhole || (bTall ? bSign || !bFloor : bRail && (bSign || Top>Shin));
+                if (!bHigh) Obstruct(P);
+                if (bHigh) High.Add(P);
+                else if (P.Size.GetMax()>Block) Foundations.Add(P);
+                else Ground.FindOrAdd(Tile(P.Center)).Add(P);
+            }
+            if (High.IsEmpty()) continue;
+            Job.FirstBlocker=Blockers.Num();
+            for (const auto& P : High) Obstruct(P);
+            Job.NumBlockers=Blockers.Num()-Job.FirstBlocker;
+            Job.Parts=MoveTemp(High);
+            Job.bCut=true;
+            int32& Index=BlockAt.FindOrAdd(Tile(Job.Origin),INDEX_NONE);
+            if (Index==INDEX_NONE) Index=CityBlocks.AddDefaulted();
+            Job.Block=Index;
+        }
+        Jobs.Add(MoveTemp(Job));
     }
-    // Blue-black East River below the quays. Short streaks pick up city lights.
-    FRandomStream RNG(2512);
-    TArray<FSnazPart> Water;
-    Water.Emplace(FVector(0,0,-123),FVector(70000,70000,40),FColor(29,62,104));
-    for (int32 I=0; I<(SnazQuality::Handheld()?900:2300); ++I)
+    for (auto& Pair : Ground)
     {
-        const FVector XY(RNG.FRandRange(-11600,27000),RNG.FRandRange(-16500,16600),-101.);
-        if (!IsLand(XY))
-            Water.Emplace(XY,FVector(6,RNG.FRandRange(23,144),6),I%8?FColor(63,122,152):FColor(218,157,116));
+        auto& Job=Jobs.AddDefaulted_GetRef();
+        Job.Origin=FVector((Pair.Key.X+.5)*Block,(Pair.Key.Y+.5)*Block,0);
+        Job.Parts=MoveTemp(Pair.Value);
     }
-    auto* River=CastChecked<UProceduralMeshComponent>(Prop(Water,FVector::ZeroVector));
-    River->SetCastShadow(false);
+    if (!Foundations.IsEmpty())
+    {
+        // The islands lie under everything and only their quays drop a shadow
+        // on open water.
+        auto& Job=Jobs.AddDefaulted_GetRef();
+        Job.Parts=MoveTemp(Foundations);
+        Job.bShadow=false;
+    }
+    const SnazMesh::FContact Contact(Still);
+    ParallelFor(Jobs.Num(),[&](int32 I)
+    {
+        FJob& Job=Jobs[I];
+        Job.Batch.bDistantStars=Job.bStars;
+        for (auto& P : Job.Parts)
+        {
+            P.Center-=Job.Origin;
+            Job.Batch.Box(P);
+        }
+        if (!Job.Hub && Job.bShadow) Contact.Shade(Job.Batch,Job.Origin);
+        const SnazMesh::FGeometry* Lod=&Job.Batch;
+        Job.Mesh=SnazMesh::Cook(MakeArrayView(&Lod,1));
+    });
+    TArray<TArray<int32>> Members;
+    Members.SetNum(CityBlocks.Num());
+    for (int32 I=0; I<Jobs.Num(); ++I) if (Jobs[I].Block!=INDEX_NONE) Members[Jobs[I].Block].Add(I);
+    TArray<TUniquePtr<FStaticMeshRenderData>> Merged;
+    Merged.SetNum(CityBlocks.Num());
+    ParallelFor(Members.Num(),[&](int32 I)
+    {
+        SnazMesh::FGeometry Whole;
+        const FVector Origin=Jobs[Members[I][0]].Origin;
+        for (int32 J : Members[I]) Whole.Append(Jobs[J].Batch,FVector3f(Jobs[J].Origin-Origin));
+        const SnazMesh::FGeometry* Lod=&Whole;
+        Merged[I]=SnazMesh::Cook(MakeArrayView(&Lod,1));
+    });
+    for (int32 I=0; I<CityBlocks.Num(); ++I)
+        CityBlocks[I].Mesh=Place(SnazMesh::Finish(MoveTemp(Merged[I]),Paint),Jobs[Members[I][0]].Origin,true);
+    for (auto& Job : Jobs)
+    {
+        auto* Mesh=Place(SnazMesh::Finish(MoveTemp(Job.Mesh),Paint),Job.Origin,!Job.Hub);
+        if (!Job.bShadow) Mesh->SetCastShadow(false);
+        if (Job.Hub) Mesh->AttachToComponent(Job.Hub,FAttachmentTransformRules::KeepWorldTransform);
+        if (Job.Block!=INDEX_NONE) Mesh->SetVisibility(false);
+        if (!Job.bCut) continue;
+        for (int32 I=0; I<Job.NumBlockers; ++I) Blockers[Job.FirstBlocker+I].Slice=Slices.Num();
+        Slices.Add({Mesh,Job.Bounds,Job.Block});
+        Slices.Last().bLow=Job.Bounds.Max.Z<=Knee;
+    }
+    for (auto& W : Wheels)
+    {
+        USceneComponent* Hub=W.Node;
+        while (Hub->GetAttachParent()!=GetRootComponent()) Hub=Hub->GetAttachParent();
+        W.Turn=Wheels.IndexOfByPredicate([Hub](const FSpin& Other){return Other.Node==Hub;});
+        TArray<USceneComponent*> Hung;
+        W.Node->GetChildrenComponents(true,Hung);
+        for (auto* Child : Hung)
+            if (auto* Face=Cast<UPrimitiveComponent>(Child)) { W.Face=Face; break; }
+    }
+    River();
+    Steam(Data);
+}
+
+void ASnazCity::LoadProps(const TSharedPtr<FJsonObject>& Data)
+{
+    const TArray<TSharedPtr<FJsonValue>>* Rows=nullptr;
+    if (!Data->TryGetArrayField(TEXT("props"),Rows)) return;
+    TMap<TPair<FName,FIntPoint>,UInstancedStaticMeshComponent*> Beds;
+    for (const auto& V : *Rows)
+    {
+        const auto& Row=V->AsObject();
+        const FName Id(*Row->GetStringField(TEXT("mesh")));
+        auto* Mesh=SnazMesh::Find(Id);
+        if (!Mesh) continue;
+        double Yaw=0., Scale=1.;
+        Row->TryGetNumberField(TEXT("yaw"),Yaw);
+        Row->TryGetNumberField(TEXT("scale"),Scale);
+        const FTransform At(FRotator(0,-FMath::RadiansToDegrees(Yaw),0),SnazData::Point(Row->GetArrayField(TEXT("pos"))),FVector(Scale));
+        const FBox Bounds=Mesh->GetBoundingBox().TransformBy(At);
+        if (Bounds.Max.Z>Shin)
+        {
+            // Trees and lamps step out of the picture one at a time, and in a
+            // close-up so do benches. Copies of a mesh still share a draw.
+            auto* Single=Place(Mesh,At.GetLocation());
+            Single->SetRelativeTransform(At);
+            if (const FString Kind=Id.ToString(); Kind.StartsWith(TEXT("prop/tree")) || Kind.StartsWith(TEXT("prop/snowman")) || Kind==TEXT("prop/trash"))
+                Fixtures.Emplace(Id,Single);
+            FSlice Own{Single,Bounds};
+            Own.bLow=Bounds.Max.Z<=150.;
+            // A wreath, and what goes on in a window or up on a roof, belongs
+            // to its building and is never seen without it.
+            const FString Name=Id.ToString();
+            const bool bWreath=Id==TEXT("prop/wreath"), bScene=Name.StartsWith(TEXT("prop/roof-")) || Name.StartsWith(TEXT("prop/window-"));
+            if (bWreath || bScene)
+            {
+                const FVector Foot=bWreath ? Bounds.GetCenter() : At.GetLocation();
+                double Least=FMath::Square(bWreath ? 60. : 150.);
+                for (const auto& Wall : Blockers)
+                {
+                    const FBox Side(Wall.Box);
+                    const double Gap=Side.ComputeSquaredDistanceToPoint(Foot);
+                    // A scene asks for the wall itself, not the trim on it.
+                    if (Wall.bStreet && Wall.Slice!=INDEX_NONE && !Slices[Wall.Slice].bLow && Gap<Least && (bWreath || Side.GetSize().GetMin()>=140.))
+                    {
+                        Least=Gap;
+                        Own.Host=Wall.Slice;
+                    }
+                }
+                if (Own.Host==INDEX_NONE) { UE_LOG(LogTemp,Warning,TEXT("Snazzikopia: %s at %s has no wall"),*Name,*At.GetLocation().ToCompactString()); }
+                else if (bScene) Slices[Own.Host].Bounds+=Bounds;
+            }
+            Blockers.Add({FBox3f(Bounds),Own.Host==INDEX_NONE ? Slices.Num() : Own.Host,false});
+            Slices.Add(Own);
+            continue;
+        }
+        const FIntPoint Cell(FMath::FloorToInt32(At.GetLocation().X/2400.),FMath::FloorToInt32(At.GetLocation().Y/2400.));
+        auto*& Bed=Beds.FindOrAdd({Id,Cell});
+        if (!Bed)
+        {
+            Bed=NewObject<UInstancedStaticMeshComponent>(this);
+            Bed->SetMobility(EComponentMobility::Static);
+            Bed->SetupAttachment(GetRootComponent());
+            Bed->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            Bed->SetGenerateOverlapEvents(false);
+            Bed->SetCanEverAffectNavigation(false);
+            Bed->bReceivesDecals=false;
+            Bed->SetStaticMesh(Mesh);
+        }
+        Bed->AddInstance(At);
+    }
+    for (const auto& Pair : Beds) Pair.Value->RegisterComponent();
+}
+
+void ASnazCity::Assemble(const FSnazFigure& Figure, USceneComponent* Base,
+    TMap<FName,USceneComponent*>& Joints, TMap<FName,FVector>& Pivots)
+{
+    // Parents first, whatever order the bake wrote them in.
+    for (int32 Pass=0; Pass<2; ++Pass) for (const auto& J : Figure.Joints)
+    {
+        const auto* Host=Figure.Joints.FindByPredicate([&](const auto& Other){return Other.Id==J.Parent;});
+        if ((Host!=nullptr)!=(Pass==1)) continue;
+        USceneComponent* Limb=J.Mesh.IsNone() ? nullptr : Sculpt(J.Mesh,J.Pivot);
+        if (!Limb) Limb=Prop(J.Parts,J.Pivot);
+        // Float 8 is Star in M_Snaz: soft light on the cast, wherever they stand.
+        if (auto* Skin=Cast<UPrimitiveComponent>(Limb)) Skin->SetCustomPrimitiveDataFloat(8,1.f);
+        const FVector Rest=Host ? J.Pivot-Host->Pivot : J.Pivot;
+        USceneComponent* Parent=Host ? Joints.FindRef(Host->Id) : Base;
+        Limb->AttachToComponent(Parent?Parent:Base,FAttachmentTransformRules::KeepRelativeTransform);
+        Limb->SetRelativeLocation(Parent?Rest:J.Pivot);
+        if (J.Id==TEXT("lids") || J.Id.ToString().StartsWith(TEXT("mood"))) Limb->SetHiddenInGame(true);
+        Joints.Add(J.Id,Limb);
+        Pivots.Add(J.Id,Parent?Rest:J.Pivot);
+    }
+}
+
+FSnazFigure SnazData::Figure(const FObj& Row)
+{
+    FSnazFigure Figure;
+    FString Text;
+    if (Row->TryGetStringField(TEXT("id"),Text)) Figure.Id=FName(*Text);
+    Row->TryGetStringField(TEXT("name"),Figure.Name);
+    Row->TryGetStringField(TEXT("line"),Figure.Line);
+    for (const auto& Joint : Row->GetArrayField(TEXT("joints")))
+    {
+        const auto& Source=Joint->AsObject();
+        auto& J=Figure.Joints.AddDefaulted_GetRef();
+        J.Id=Key(Source);
+        J.Pivot=Point(Source->GetArrayField(TEXT("pos")));
+        if (Source->TryGetStringField(TEXT("mesh"),Text)) J.Mesh=FName(*Text);
+        if (Source->TryGetStringField(TEXT("parent"),Text)) J.Parent=FName(*Text);
+        J.Parts=Parts(Source);
+        for (auto& P : J.Parts) P.Center-=J.Pivot;
+    }
+    return Figure;
 }
 
 void ASnazCity::LoadActors(const TSharedPtr<FJsonObject>& Data)
 {
     using namespace SnazData;
+    const TArray<TSharedPtr<FJsonValue>>* People=nullptr;
+    if (Data->TryGetArrayField(TEXT("walkers"),People))
+        for (const auto& V : *People) Walkers.Add(SnazData::Figure(V->AsObject()));
+    const FObj* Rob=nullptr;
+    if (Data->TryGetObjectField(TEXT("partner"),Rob)) Partner=SnazData::Figure(*Rob);
     for (const auto& V : Data->GetArrayField(TEXT("rigs")))
     {
         const auto& Row=V->AsObject();
         auto& Rig=Rigs.AddDefaulted_GetRef();
-        Rig.Kind=Key(Row);
+        FSnazFigure Figure=SnazData::Figure(Row);
+        Rig.Kind=Figure.Id;
         Rig.Stop=FName(*Row->GetStringField(TEXT("stop")));
         Rig.Unlock=Row->GetIntegerField(TEXT("unlock"));
-        Rig.Anchor=Point(Row->GetArrayField(TEXT("pos")));
+        Rig.Anchor=SnazData::Point(Row->GetArrayField(TEXT("pos")));
         Rig.Base=Node(GetRootComponent(),Rig.Anchor);
         Rig.Base->SetRelativeRotation(FRotator(0,-FMath::RadiansToDegrees(Row->GetNumberField(TEXT("yaw"))),0));
         Rig.Phase=Rigs.Num()*1.832f;
-        for (const auto& Joint : Row->GetArrayField(TEXT("joints")))
+        // A sweep joint contains centerline samples. Avoid constructing
+        // an intermediate stack of cylinders before building its skin.
+        const auto Bends=[&](const FSnazFigure::FJoint& J)
         {
-            const auto& J=Joint->AsObject();
-            auto Boxes=Parts(J);
-            const FVector Pivot=Point(J->GetArrayField(TEXT("pos")));
-            for (auto& P : Boxes) P.Center-=Pivot;
-            // A sweep joint contains centerline samples. Avoid constructing
-            // an intermediate stack of cylinders before building its skin.
-            const FName JointName=Key(J);
-            const bool bTail=JointName==TEXT("tail");
-            const bool bCat=bTail && (Rig.Kind==TEXT("fleur") || Rig.Kind==TEXT("molly"));
-            const bool bSweep=(JointName==TEXT("coil") && Rig.Kind==TEXT("spook")) ||
-                (bTail && (Rig.Kind==TEXT("rave") || Rig.Kind==TEXT("abra") ||
-                           Rig.Kind==TEXT("beetel") || Rig.Kind==TEXT("doc")));
-            auto* Limb=bCat || bSweep ? Prop({},Pivot) : Prop(Boxes,Pivot);
-            Limb->AttachToComponent(Rig.Base,FAttachmentTransformRules::KeepRelativeTransform);
-            if (bCat) Pets->SetTail(Rig.Kind,Boxes,Limb);
-            else if (bSweep) FSnazSweep::BuildStatic(Limb,Boxes);
-            Rig.Joints.Add(JointName,Limb);
-            Rig.Pivots.Add(JointName,Pivot);
+            const bool bTail=J.Id==TEXT("tail");
+            return J.Parts.Num()>1 && ((J.Id==TEXT("coil") && Rig.Kind==TEXT("spook")) ||
+                (bTail && (Rig.Kind==TEXT("fleur") || Rig.Kind==TEXT("molly") || Rig.Kind==TEXT("rave") ||
+                           Rig.Kind==TEXT("abra") || Rig.Kind==TEXT("beetel") || Rig.Kind==TEXT("doc"))));
+        };
+        TArray<FSnazFigure::FJoint> Sweeps;
+        for (int32 I=Figure.Joints.Num()-1; I>=0; --I)
+            if (SnazMesh::Find(Figure.Joints[I].Mesh)==nullptr && Bends(Figure.Joints[I]))
+            {
+                Sweeps.Add(MoveTemp(Figure.Joints[I]));
+                Figure.Joints.RemoveAt(I);
+            }
+        Assemble(Figure,Rig.Base,Rig.Joints,Rig.Pivots);
+        for (const auto& J : Sweeps)
+        {
+            USceneComponent* Limb=nullptr;
+            if (Rig.Kind==TEXT("fleur") || Rig.Kind==TEXT("molly"))
+            {
+                // The cats' tails bend every frame.
+                auto* Tail=NewObject<UProceduralMeshComponent>(this);
+                Tail->SetupAttachment(Rig.Base);
+                Tail->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+                Tail->SetCanEverAffectNavigation(false);
+                Tail->SetMaterial(0,Paint);
+                Tail->RegisterComponent();
+                Pets->SetTail(Rig.Kind,J.Parts,Tail);
+                Limb=Tail;
+            }
+            else
+            {
+                SnazMesh::FGeometry Skin;
+                FSnazSweep::BuildStatic(J.Parts,Skin);
+                const SnazMesh::FGeometry* Lod=&Skin;
+                Limb=Place(SnazMesh::Finish(SnazMesh::Cook(MakeArrayView(&Lod,1)),Paint),FVector::ZeroVector);
+                Limb->AttachToComponent(Rig.Base,FAttachmentTransformRules::KeepRelativeTransform);
+            }
+            Limb->SetRelativeLocation(J.Pivot);
+            Rig.Joints.Add(J.Id,Limb);
+            Rig.Pivots.Add(J.Id,J.Pivot);
         }
         if (Rig.Kind==TEXT("fleur")) SnazLetter::Attach(*this,Rig,Paint.Get());
     }
 }
 
-void ASnazCity::Illuminate(const TSharedPtr<FJsonObject>& Data)
+void ASnazCity::Say(const FString& Speaker,const FString& Line)
 {
-    auto Moon=[&](FRotator Angle,FLinearColor Color,float Strength,bool bShadows)
-    {
-        auto* Light=NewObject<UDirectionalLightComponent>(this);
-        Light->SetupAttachment(GetRootComponent());
-        Light->SetMobility(EComponentMobility::Movable);
-        Light->SetRelativeRotation(Angle);
-        Light->SetIntensity(Strength);
-        Light->SetLightColor(Color);
-        Light->SetCastShadows(bShadows);
-        Light->RegisterComponent();
-    };
-    Moon(FRotator(-51,36,0),FLinearColor(.55f,.64f,1.f),2.2f,true);
-    Moon(FRotator(-24,-151,0),FLinearColor(.73f,.41f,.86f),.74f,false);
-    for (const auto& V : Data->GetArrayField(TEXT("lights")))
-    {
-        const auto& A=V->AsArray();
-        auto* Lamp=NewObject<UPointLightComponent>(this);
-        Lamp->SetupAttachment(GetRootComponent());
-        Lamp->SetMobility(EComponentMobility::Movable);
-        Lamp->SetRelativeLocation(SnazData::Point(A));
-        Lamp->SetLightColor(FLinearColor::FromSRGBColor(FColor::FromHex(A[3]->AsString())));
-        Lamp->SetIntensityUnits(ELightUnits::Candelas);
-        Lamp->SetIntensity(36.f);
-        Lamp->SetAttenuationRadius(A[4]->AsNumber());
-        Lamp->SetCastShadows(false);
-        Lamp->SetVisibility(false);
-        Lamp->RegisterComponent();
-        Lamps.Add(Lamp);
-    }
-    FRandomStream RNG(1225);
-    for (int32 I=0; I<(SnazQuality::Handheld()?6:10); ++I)
-    {
-        TArray<FSnazPart> Snow;
-        for (int32 J=0; J<56; ++J)
-        {
-            const float Size=RNG.FRandRange(1,4);
-            Snow.Emplace(FVector(RNG.FRandRange(-1700,1700),RNG.FRandRange(-1700,1700),RNG.FRandRange(-40,40)),
-                         FVector(Size,Size,Size),FColor(197,209,238),J%7==0);
-        }
-        auto* Layer=CastChecked<UProceduralMeshComponent>(Prop(Snow,FVector::ZeroVector));
-        Layer->SetCastShadow(false);
-        Flakes.Add(Layer);
-    }
-    const FColor ConfettiColors[]={FColor(255,82,136),FColor(255,189,72),FColor(116,252,201)};
-    for (int32 I=0; I<36; ++I)
-    {
-        auto* Bit=Prop({FSnazPart(FVector::ZeroVector,FVector(5,13,7),ConfettiColors[I%3],true)},FVector::ZeroVector);
-        Bit->SetVisibility(false);
-        Confetti.Add(Bit);
-    }
+    Speaking=Line.IsEmpty() ? FString() : Speaker;
+    SpokeAt=GetWorld() ? GetWorld()->GetTimeSeconds() : 0.;
 }
 
-void ASnazCity::Animate(FSnazRig& Rig, float Dt, bool bRefreshAll)
-{
-    const bool bPlayer=Rig.Kind==TEXT("hero");
-    const bool bBand=Rig.Kind==TEXT("drums") || Rig.Kind==TEXT("guitar");
-    const FVector Feet=Hero->GetActorLocation();
-    const bool Visible=Progress>=Rig.Unlock && (bPlayer ? !bHidePassenger && !Hero->bEnclosed && !FramingAda() : FVector::DistSquared2D(Feet,Rig.Anchor)<FMath::Square(4900.));
-    const bool bChanged=Rig.Base->IsVisible()!=Visible;
-    if (bChanged) Rig.Base->SetVisibility(Visible,true);
-    if (Rig.Kind==TEXT("ada") || Rig.Kind==TEXT("fleur") || Rig.Kind==TEXT("molly"))
-    {
-        Pets->Animate(*this,*Hero,Rig,Dt,Visible);
-        if (Rig.Kind==TEXT("fleur")) SnazLetter::Pose(Rig,Rigs,Hero->IntroTime,bOpening && Visible);
-        return;
-    }
-    if (!Visible) return;
-    if (bBand)
-    {
-        // Distant idle performers pose from the shared clock. Keep concerts,
-        // conversations and the first visible frame at full rate.
-        if (!bRefreshAll && !bChanged && Rig.Stop!=Performing && Rig.Stop!=Talking &&
-            FVector::DistSquared2D(Feet,Rig.Anchor)>FMath::Square(2200.)) return;
-        // The three imps share a stage clock. The two guitars face inwards,
-        // so their original yaw identifies their wing without an actor index.
-        const bool bDrums=Rig.Kind==TEXT("drums");
-        const double Wing=bDrums?0.:(Rig.Base->GetRelativeRotation().Yaw<0.?-1.:1.);
-        const bool bIrving=Rig.Stop==TEXT("irving"), bBowery=Rig.Stop==TEXT("bowery");
-        const bool bTown=Rig.Stop==TEXT("townhall"), bLpr=Rig.Stop==TEXT("lpr");
-        const bool bTerminal=Rig.Stop==TEXT("terminal5");
-        const double Tempo=bIrving?168.:bBowery?114.:bTown?132.:bLpr?146.:bTerminal?88.:102.;
-        const double Beat=Clock*(2.*UE_DOUBLE_PI/60.)*Tempo;
-        const double Pulse=FMath::Cos(Beat);
-        const double Energy=Performing==Rig.Stop?1.:.16;
-        auto Accent=[](double Angle)
-        {
-            const double Peak=FMath::Max(0.,FMath::Cos(Angle));
-            return Peak*Peak*Peak*Peak;
-        };
-        double Nod,Glance,Tilt,Neck,Pick,Hop=0.,Stroke=Pulse;
-        if (bIrving) // Both wings leap on the same downbeat.
-        {
-            Hop=27.*Accent(Beat*.25);
-            Nod=6.+17.*Pulse;
-            Glance=Wing*9.*FMath::Sin(Beat*.25);
-            Tilt=5.*FMath::Sin(Beat*.5);
-            Neck=-Hop*.28+3.*Pulse;
-            Pick=7.*FMath::Sin(Beat);
-        }
-        else if (bTown) // A three-count skip and a shared tip of the hats.
-        {
-            const double Tip=Accent(Beat/6.);
-            Hop=10.*Accent(Beat/3.+Wing*UE_DOUBLE_PI/3.);
-            Nod=20.*Tip+5.*Pulse;
-            Glance=Wing*13.*Tip;
-            Tilt=11.*FMath::Sin(Beat/3.);
-            Neck=4.*FMath::Sin(Beat/3.);
-            Pick=5.*FMath::Sin(Beat+.35*Wing);
-            Stroke=FMath::Cos(Beat*.5);
-        }
-        else if (bBowery) // A slow mirrored sway and answering fret lifts.
-        {
-            const double Sway=FMath::Sin(Beat*.25);
-            Nod=7.*Pulse;
-            Glance=Wing*14.*Sway;
-            Tilt=Wing*13.*Sway;
-            Neck=-3.+5.*Wing*Sway;
-            Pick=(4.5+2.*Wing*Sway)*FMath::Sin(Beat);
-        }
-        else if (bLpr) // Staggered accents pass across the stage in five.
-        {
-            const double Cue=Accent((Beat-Wing*2.*UE_DOUBLE_PI)/5.);
-            Hop=16.*Cue;
-            Nod=5.*Pulse+12.*Cue;
-            Glance=17.*FMath::Sin(Beat/5.);
-            Tilt=9.*Wing*Cue;
-            Neck=3.*Pulse-5.*Cue;
-            Pick=6.*FMath::Sin(Beat+.6*FMath::Sin(Beat/5.));
-            Stroke=FMath::Cos(Beat+.4*FMath::Sin(Beat/5.));
-        }
-        else if (bTerminal) // Clockwork stops, then a double stroke.
-        {
-            const double Lock=FMath::Clamp(2.6*FMath::Sin(Beat*.5),-1.,1.);
-            Nod=8.+9.*Lock;
-            Glance=16.*Lock;
-            Tilt=Wing*8.*Lock;
-            Neck=-4.*Lock;
-            Pick=5.*Pulse+2.*FMath::Sin(2.*Beat);
-            Stroke=FMath::Cos(2.*Beat);
-        }
-        else // Carnegie Hall finishes each phrase with a collective bow.
-        {
-            const double Bow=Accent(Beat/8.);
-            Nod=23.*Bow+5.*Pulse;
-            Glance=Wing*10.*(1.-Bow);
-            Tilt=6.*FMath::Sin(Beat*.5);
-            Neck=5.*Bow-2.*Pulse;
-            Pick=5.*FMath::Sin(Beat)*(1.-Bow);
-            Stroke=FMath::Cos(Beat*.5);
-        }
-        Rig.Base->SetRelativeLocation(Rig.Anchor+FVector(0.,0.,bDrums?0.:Hop*Energy));
-        for (const auto& Joint:Rig.Joints)
-        {
-            FRotator Pose=FRotator::ZeroRotator;
-            if (Joint.Key==TEXT("head")) Pose=FRotator(Nod*Energy,Glance*Energy,Tilt*Energy);
-            else if (Joint.Key==TEXT("guitar")) Pose.Roll=Neck*Energy;
-            else if (Joint.Key==TEXT("armL") || Joint.Key==TEXT("armR"))
-            {
-                const double Side=Joint.Key==TEXT("armL")?-1.:1.;
-                if (bDrums)
-                {
-                    // The kit stays planted. Each stick reaches its own cymbal.
-                    const double Hit=.5*(1.+Side*Stroke)*Energy;
-                    Pose=FRotator(-7.*(1.-Hit),-Side*(5.+8.*Hit),Side*(3.+23.*Hit));
-                }
-                else if (Side<0.) Pose.Pitch=(Pick-.54*Neck)*Energy;
-                else Pose=FRotator(.8*Neck*Energy,-.42*Neck*Energy,0.);
-            }
-            else continue;
-            Joint.Value->SetRelativeRotation(Pose);
-        }
-        return;
-    }
-    const bool bMermaid=Rig.Kind==TEXT("obsidian");
-    const bool bShow=bMermaid && ShowTime>=0.f;
-    const bool bTalk=!bPlayer && !bBand && Talking==Rig.Stop;
-    const bool bMove=bPlayer && Hero->bMoving;
-    const bool bDance=bPlayer && !Hero->bDriving && !Performing.IsNone() && Talking.IsNone() && !bMove && !Hero->bBuilding;
-    const float T=Clock+Rig.Phase;
-    if (!bPlayer && !bMermaid)
-    {
-        // The street cast faces down local -X. Let the eyes lead a turn,
-        // then settle into a three-quarter pose for the dialogue camera.
-        const bool bSnake=Rig.Kind==TEXT("spook");
-        const double Range=FVector::Dist2D(Feet,Rig.Anchor);
-        const double Nearness=bOpening?0.:FMath::Clamp((515.-Range)/305.,0.,1.);
-        const double Energy=bTalk?1.:.14+.56*Nearness;
-        const double Look=bTalk?30.:(Rig.Anchor-Feet).Rotation().Yaw;
-        double Gaze=0.;
-        if (!bOpening && (bTalk || (Range<560. && Range>12.)))
-        {
-            const FRotator Facing=FMath::RInterpTo(Rig.Base->GetComponentRotation(),
-                FRotator(0.,Look,0.),Dt,bSnake?2.8f:5.f);
-            Rig.Base->SetWorldRotation(Facing);
-            Gaze=FMath::Clamp(FMath::FindDeltaAngleDegrees(Facing.Yaw,Look),-13.,13.);
-        }
-        auto Turn=[&](FName Key,FRotator Goal)
-        {
-            if (auto* Part=Rig.Joints.FindRef(Key))
-            {
-                Goal=FMath::RInterpTo(Part->GetRelativeRotation(),Goal,Dt,16.f);
-                Part->SetRelativeRotation(Goal);
-            }
-            return Goal;
-        };
-        if (bSnake)
-        {
-            const double Sway=FMath::Sin(1.57*T);
-            const double Nod=FMath::Max(0.,FMath::Sin(3.14*T));
-            const FRotator Head=Turn(TEXT("head"),FRotator(Energy*(-9.+11.*Nod),
-                Gaze+(5.+7.*Energy)*Sway,Energy*(bTalk?9.:5.)*FMath::Cos(1.57*T)));
-            if (auto* Tongue=Rig.Joints.FindRef(TEXT("tongue")))
-            {
-                // These are sibling meshes. Rotate the mouth offset around the
-                // neck as well as rotating the fork, independent of joint order.
-                const FVector Neck=Rig.Pivots.FindRef(TEXT("head"));
-                const FVector Mouth=Neck+Head.RotateVector(Rig.Pivots.FindRef(TEXT("tongue"))-Neck);
-                const double Flick=FMath::Max(0.,FMath::Cos(2.65*T));
-                const double Reach=Flick*Flick*(.68-.32*FMath::Cos(19.*T));
-                Tongue->SetVisibility(Reach>.05);
-                Tongue->SetRelativeScale3D(FVector(FMath::Max(.05,Reach),.2+.8*Reach,1.));
-                Tongue->SetRelativeLocationAndRotation(Mouth,Head);
-            }
-            return;
-        }
-        if (Rig.Kind==TEXT("boaty"))
-        {
-            // The bridge scans the horizon. All four limb pivots are legs.
-            const double Tide=FMath::Sin(T*2.2);
-            Turn(TEXT("head"),FRotator(1.8*Energy*Tide,.65*Gaze+12.*Energy*FMath::Sin(T*1.3),
-                2.4*Energy*FMath::Cos(T*2.2)));
-            for (const auto& Joint:Rig.Joints)
-            {
-                const FName K=Joint.Key;
-                if (K==TEXT("core") || K==TEXT("head")) continue;
-                const double Side=K==TEXT("left") || K==TEXT("armR")?1.:-1.;
-                const double Step=Energy*FMath::Max(0.,Side*Tide);
-                Joint.Value->SetRelativeLocationAndRotation(Rig.Pivots.FindRef(K)+FVector(0,0,3.*Step),
-                    FRotator(-6.*Step,0,0));
-            }
-            return;
-        }
-        FRotator Head=FRotator::ZeroRotator,Left=Head,Right=Head;
-        if (Rig.Kind==TEXT("rave"))
-        {
-            // Alternate the wrist speakers, keeping their cones facing out.
-            const double Beat=FMath::Sin(T*6.);
-            Head=FRotator(10.*Beat,4.*Beat,8.*FMath::Sin(T*3.));
-            Left=FRotator(-14.-12.*Beat,0.,12.+9.*Beat);
-            Right=FRotator(-14.+12.*Beat,0.,-12.+9.*Beat);
-        }
-        else if (Rig.Kind==TEXT("abra"))
-        {
-            // Raise the wand in the right glove and present the other palm.
-            const double Reveal=.5+.5*FMath::Sin(2.55*T);
-            Head=FRotator(8.-14.*Reveal,-11.*Reveal,-6.);
-            Left=FRotator(-32.*Reveal,0.,20.*Reveal);
-            Right=FRotator(-9.-20.*Reveal,-6.,-9.+10.*FMath::Sin(5.1*T));
-        }
-        else if (Rig.Kind==TEXT("beetel"))
-        {
-            const double Boo=FMath::Square(FMath::Max(0.,FMath::Sin(2.25*T)));
-            Head=FRotator(7.-22.*Boo,0.,14.*FMath::Cos(2.25*T));
-            Left=FRotator(-11.-34.*Boo,0.,19.*Boo);
-            Right=FRotator(-7.-38.*Boo,0.,-19.*Boo);
-        }
-        else if (Rig.Kind==TEXT("basq"))
-        {
-            // Pass the imaginary tickets from one side to the other.
-            const double Toss=FMath::Sin(3.7*T);
-            Head=FRotator(5.*FMath::Cos(7.4*T),10.*Toss,-12.*Toss);
-            Left=FRotator(-23.-20.*Toss,0.,12.+10.*Toss);
-            Right=FRotator(-23.+20.*Toss,0.,-12.+10.*Toss);
-        }
-        else if (Rig.Kind==TEXT("doc"))
-        {
-            const double Signal=FMath::Clamp(.65+FMath::Sin(1.85*T),0.,1.);
-            Head=FRotator(7.*FMath::Sin(3.7*T),13.*Signal,4.);
-            Left=FRotator(-12.,0.,9.);
-            Right=FRotator(-56.*Signal,0.,-15.*Signal);
-        }
-        Head*=Energy;
-        Head.Yaw+=Gaze;
-        Turn(TEXT("head"),Head);
-        Turn(TEXT("armL"),Left*Energy);
-        Turn(TEXT("armR"),Right*Energy);
-        const FRotator TailRot(5.*Energy*FMath::Sin(2.6*T),(9.+11.*Energy)*FMath::Sin(2.3*T),
-            4.*Energy*FMath::Cos(3.1*T));
-        Turn(TEXT("tail"),TailRot);
-        Turn(TEXT("tailTrim"),TailRot);
-        return;
-    }
-    const float Pace=bMove?11.f:bDance?8.f:2.1f;
-    const float Swing=FMath::Sin(Pace*T);
-    const float Rise=bMove?FMath::Abs(Swing)*5.f:(bDance?9.f:1.6f)*(1+Swing);
-    const double Now=Hero->IntroTime;
-    const bool bLetter=bPlayer && bOpening && Now>=SnazIntro::WalkAt && Now<SnazIntro::CraneAt;
-    const auto Cue=[Now](double From,double To){return FMath::SmoothStep(From,To,Now);};
-    const double Reach=bLetter ? Cue(SnazIntro::ArriveAt-.1,SnazIntro::TakeAt) : 0.;
-    const double Lift=bLetter ? Cue(SnazIntro::TakeAt,SnazIntro::ReadAt) : 0.;
-    if (bPlayer)
-    {
-        // Keep the hips in the seat when the car pitches and banks.
-        const FVector Offset=Hero->bDriving ? FVector(0,0,-16.) : bSeated ? Hero->GetActorQuat().RotateVector(FVector(0,0,-31.))
-                                      : FVector(0,0,Rise);
-        Rig.Base->SetWorldLocation(Feet+Offset);
-        // The model looks down -X. Keep her expression in view on each close-up.
-        const double Heading = bLetter ? 15.-15.*Reach-6.*Lift :
-            Talking.IsNone() ? Hero->GetActorRotation().Yaw+180.+(bDance?Swing*13.:0.)
-            : Talking==TEXT("home") ? -22. : -47.;
-        const FRotator Dir(0,Heading,0);
-        if (bOnRide || Hero->bDriving)
-            Rig.Base->SetWorldRotation(Hero->GetActorQuat()*FQuat(FVector::UpVector,PI));
-        else Rig.Base->SetWorldRotation(FMath::RInterpTo(Rig.Base->GetComponentRotation(),Dir,Dt,15.f));
-    }
-    else if (bMermaid)
-    {
-        const double S=FMath::Max(0.f,ShowTime);
-        const double Glide=bShow?FMath::Sin(S*1.3)*26.:0.;
-        const double Turn=S>7. && S<15. ? 90.*(S-7.) : 0.;
-        const double Bow=S>19.?-33.*FMath::Sin((S-19.)*PI/3.):0.;
-        Rig.Base->SetWorldLocationAndRotation(Rig.Anchor+FVector(0,Glide,bShow?3.*FMath::Abs(FMath::Sin(S*3.1)):0.),
-            FRotator(-Bow,Turn+Glide*.55,0));
-    }
-    for (const auto& Joint : Rig.Joints)
-    {
-        const FName K=Joint.Key;
-        USceneComponent* Limb=Joint.Value;
-        FRotator R=FRotator::ZeroRotator;
-        if (K==TEXT("head")) R=FRotator(Swing*(bTalk?12.f:3.f),FMath::Sin(T*1.4f)*6.f,bTalk?8.f:0.f);
-        else if (K==TEXT("left") || K==TEXT("right")) R.Pitch=(K==TEXT("left")?1:-1)*Swing*(bMove?31.f:bDance?14.f:0.f);
-        else if (K==TEXT("armL") || K==TEXT("armR"))
-        {
-            const int32 Side=K==TEXT("armL")?-1:1;
-            R.Pitch=Side*Swing*(bMove?32.f:bTalk?14.f:5.f);
-            R.Roll=-Side*(bDance?95+Swing*22:bPlayer&&Hero->bFlying?65:0);
-        }
-        else continue;
-        if (bShow && (K==TEXT("armL") || K==TEXT("armR")))
-        {
-            const float Side=K==TEXT("armL")?-1.f:1.f;
-            const float Wave=FMath::Sin(ShowTime*5.72f);
-            R.Pitch=ShowTime<7.f?-93.f+Side*Wave*41.f:-25.f;
-            R.Roll=-Side*(ShowTime<7.f?19.f:ShowTime<15.f?93.f+Wave*44.f:ShowTime<19.f?147.f:62.f);
-        }
-        if (bLetter)
-        {
-            // Follow Fleur, reach down to her muzzle and lift the letter
-            // to read. The shoulder joint is 44 cm from the fingertips.
-            const double Read=Cue(SnazIntro::ReadAt,SnazIntro::ReadAt+.7);
-            if (K==TEXT("head"))
-            {
-                R.Pitch=13.+15.*Cue(SnazIntro::WalkAt,SnazIntro::ArriveAt)-13.*Lift+2.*Swing;
-                R.Yaw=21.-8.*Reach-9.*Read;
-                R.Roll=5.*FMath::Sin(2.*Now);
-            }
-            if (K==TEXT("armL")) { R.Pitch=FMath::Lerp(R.Pitch,-50.-30.*Lift-17.*Read,Reach); R.Yaw=-16.*Read; }
-            if (K==TEXT("armR")) { R.Pitch=FMath::Lerp(R.Pitch,-89.,Read); R.Yaw=16.*Read; }
-        }
-        else if (bPlayer && (bSeated || Hero->bDriving))
-        {
-            if (K==TEXT("left") || K==TEXT("right")) R.Pitch=Hero->bDriving?-62.:-67.;
-            if (K==TEXT("armL") || K==TEXT("armR")) R.Pitch=-42.;
-        }
-        else if (bPlayer && Pets->Stroking()>0. && !bMove && !bOpening && Talking.IsNone())
-        {
-            const double Blend=Pets->Stroking();
-            if (K==TEXT("armR")) R.Pitch=FMath::Lerp(R.Pitch,-70.+6.*FMath::Sin(Clock*12.),Blend);
-            if (K==TEXT("head"))
-            {
-                R.Yaw-=19.*Blend;
-                R.Pitch+=17.*Blend;
-            }
-        }
-        Limb->SetRelativeRotation(R);
-    }
-}
-
-void ASnazCity::Celebrate(FVector Origin)
+void ASnazCity::Celebrate(FVector Origin,float Size)
 {
     Burst=1.55f;
+    BurstSize=Size;
     for (auto* Bit : Confetti)
     {
         Bit->SetRelativeLocation(Origin+FVector(0,0,100));
@@ -967,31 +843,41 @@ void ASnazCity::Tick(float Dt)
     if (PC && PC->bActivity && PC->Screen==TEXT("Help")) return;
     Clock+=Dt;
     const FVector Feet=Hero->GetActorLocation(), CameraPos=Hero->GetCameraLocation();
-    // Rides evaluate from absolute elapsed time. At a distance a reduced
-    // rate is enough, with no catch-up step and no drift when boarding.
-    const bool Budget=SnazQuality::Handheld();
-    RideTimer-=Dt;
-    const bool bRefreshAll=RideTimer<=0.f || !Budget || bOnRide || bOpening;
-    if (bRefreshAll) RideTimer=.125f;
+    // Rides evaluate from absolute elapsed time. Out of sight a reduced rate
+    // is enough, with no catch-up step and no drift when boarding. Everything
+    // comes round eight times a second, an eighth of it at a time, so that no
+    // single frame pays for the whole city.
+    const bool bRefreshAll=!SnazQuality::Handheld() || bOnRide || bOpening;
+    const int64 Done=FMath::FloorToInt64(Round);
+    Round+=FMath::Min(Dt,.125f)*64.;
+    const auto Due=[&](int32 I)
+    {
+        return bRefreshAll || ((I-Done-1)%8+8)%8<FMath::FloorToInt64(Round)-Done;
+    };
     for (const auto& W : Wheels)
-        if (bRefreshAll || FVector::DistSquared2D(Feet,W.Origin)<FMath::Square(4100.)) Spin(W);
-    for (auto& Rig : Rigs) Animate(Rig,Dt,bRefreshAll);
+        if (Due(W.Turn) || !W.Face.IsValid() || W.Face->WasRecentlyRendered(.25f)) Spin(W);
+    for (int32 I=0; I<Rigs.Num(); ++I) Animate(Rigs[I],Dt,Due(I));
     if (PC && PC->Screen==TEXT("Battle"))
         for (auto& Rig : Rigs) PC->Battle.Pose(Rig);
-    for (const auto& S : Slices)
-    {
-        // Cut away only scenery intersecting the view to the avatar.
-        FVector Start=Feet+FVector(0,0,98);
-        const bool Hide=!bOnRide && ShowTime<0.f && FMath::LineBoxIntersection(S.Bounds,Start,CameraPos,CameraPos-Start)
-            && !S.Bounds.IsInside(Start);
-        if (S.Mesh->IsVisible()==Hide) S.Mesh->SetVisibility(!Hide,true);
-    }
-    UpdateLights(Feet,Dt);
+    // Her putting stance, and both arms up at the finish line.
+    if (PC && PC->Games.Posing())
+        for (auto& Rig : Rigs) PC->Games.Pose(Rig);
+    Staff->Tick(*this,Dt);
+    Crowd->Tick(*this,Dt);
+    Life->Tick(*this,Dt);
+    Rink->Tick(*this,Dt);
+    Cutaway(Feet,CameraPos);
+    // After the cutaway: the train leaves in the same frame as its track.
+    Shore->Tick(*this,Dt);
+    // Two players share a view of the lot, so its middle chooses the lamps.
+    UpdateLights(PC && PC->Home.Active() ? FSnazHome::Center() : Feet,Dt);
     for (int32 I=0; I<Flakes.Num(); ++I)
     {
         const float Time=Clock*(.72f+.044f*I);
         Flakes[I]->SetRelativeLocation(Feet+FVector(100.*FMath::Sin(Time+I),54.*FMath::Cos(Time+I),
             1360.-FMath::Fmod(130.f*Time+I*141.f,1430.f)));
+        // One of these right in front of the lens is a grey hexagon.
+        Flakes[I]->SetVisibility(!bOpening);
     }
     if (Burst>0)
     {
@@ -1000,7 +886,7 @@ void ASnazCity::Tick(float Dt)
         {
             const float Angle=I*2.4f;
             auto* Bit=Confetti[I];
-            Bit->AddRelativeLocation(FVector(132*FMath::Sin(Angle),132*FMath::Cos(Angle),540-740*(1.55f-Burst)+I*2)*Dt);
+            Bit->AddRelativeLocation(FVector(132*FMath::Sin(Angle),132*FMath::Cos(Angle),540-740*(1.55f-Burst)+I*2)*Dt*BurstSize);
             Bit->SetRelativeRotation(FRotator(Clock*120,Angle*60,Clock*215));
             if (Burst<=0) Bit->SetVisibility(false);
         }
@@ -1013,59 +899,50 @@ void ASnazCity::Notify(const FString& Text)
 }
 
 
-void ASnazCity::UpdateLights(FVector Feet,float Dt)
-{
-    // Budget nearby point lights only. The colored glass and festive string
-    // lights are emissive geometry, so the skyline never loses its glow.
-    LampTimer-=Dt;
-    if (LampTimer>0.f && FVector::DistSquared(Feet,LastLightFocus)<FMath::Square(250.)) return;
-    LampTimer=.10f;
-    LastLightFocus=Feet;
-    const bool Low=SnazQuality::Handheld();
-    const double MaxRange=Low?2550.:3800.;
-    LightOrder.Reset(Lamps.Num());
-    for (int32 I=0; I<Lamps.Num(); ++I)
-    {
-        UPointLightComponent* Lamp=Lamps[I];
-        if (FVector::DistSquared2D(Feet,Lamp->GetComponentLocation())<MaxRange*MaxRange) LightOrder.Add(I);
-        else if (Lamp->IsVisible()) Lamp->SetVisibility(false);
-    }
-    constexpr int32 MaxLights=8;
-    if (Low && LightOrder.Num()>MaxLights)
-        LightOrder.Sort([&](int32 I,int32 J)
-        {
-            // Favor already lit fixtures slightly to keep ties from flickering.
-            auto Cost=[&](int32 Index)
-            {
-                const auto* L=Lamps[Index];
-                return FVector::DistSquared2D(Feet,L->GetComponentLocation())*(L->IsVisible()?.88:1.);
-            };
-            return Cost(I)<Cost(J);
-        });
-    for (int32 N=0; N<LightOrder.Num(); ++N)
-    {
-        auto* Lamp=Lamps[LightOrder[N]];
-        const bool bOn=!Low || N<MaxLights;
-        if (Lamp->IsVisible()!=bOn) Lamp->SetVisibility(bOn);
-    }
-}
-
+// Components, vertices and triangles in the scene right now at their finest
+// level. Hidden pieces hold no place in the renderer and are left out.
 FIntVector ASnazCity::GeometryTotals() const
 {
-    TInlineComponentArray<UProceduralMeshComponent*> Meshes;
-    GetComponents(Meshes);
     FIntVector Result(0,0,0);
-    for (auto* Mesh:Meshes)
+    TInlineComponentArray<UPrimitiveComponent*> Parts;
+    GetComponents(Parts);
+    for (const auto* Part : Parts)
     {
-        ++Result.X;
-        for (int32 I=0;I<Mesh->GetNumSections();++I)
+        if (!Part->IsVisible()) continue;
+        if (const auto* Still=Cast<UStaticMeshComponent>(Part))
         {
-            if (const auto* Section=Mesh->GetProcMeshSection(I))
-            {
-                Result.Y+=Section->ProcVertexBuffer.Num();
-                Result.Z+=Section->ProcIndexBuffer.Num()/3;
-            }
+            const auto* Mesh=Still->GetStaticMesh().Get();
+            if (!Mesh) continue;
+            const auto* Bed=Cast<UInstancedStaticMeshComponent>(Still);
+            const int32 Copies=Bed ? Bed->GetInstanceCount() : 1;
+            ++Result.X;
+            Result.Y+=Copies*Mesh->GetNumVertices(0);
+            Result.Z+=Copies*Mesh->GetNumTriangles(0);
+        }
+        else if (const auto* Moving=Cast<UProceduralMeshComponent>(Part))
+        {
+            ++Result.X;
+            for (int32 I=0; I<Moving->GetNumSections(); ++I)
+                if (const auto* Section=const_cast<UProceduralMeshComponent*>(Moving)->GetProcMeshSection(I))
+                {
+                    Result.Y+=Section->ProcVertexBuffer.Num();
+                    Result.Z+=Section->ProcIndexBuffer.Num()/3;
+                }
         }
     }
     return Result;
+}
+
+bool ASnazCity::OnIce(FVector Feet) const
+{
+    return Rink && Rink->OnIce(Feet);
+}
+
+bool ASnazCity::SmokeLife()
+{
+    const TCHAR* Wrong=!Staff || !Staff->Smoke(*this) ? TEXT("staff") : !Crowd || !Crowd->Smoke(*this) ? TEXT("crowd") :
+        !Life || !Life->Smoke(*this) ? TEXT("birds") : !Rink || !Rink->Smoke(*this) ? TEXT("rink") :
+        !Shore || !Shore->Smoke(*this) ? TEXT("shore") : nullptr;
+    if (Wrong) UE_LOG(LogTemp,Error,TEXT("Snazzikopia street life failed: %s"),Wrong);
+    return !Wrong;
 }

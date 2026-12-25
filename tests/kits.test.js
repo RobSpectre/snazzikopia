@@ -6,8 +6,23 @@ import { kits } from '../src/kits.js'
 const catalog = new Map(blocks.map(block => [block.id, block]))
 const byId = new Map(kits.map(kit => [kit.id, kit]))
 
-test('six unique kits use real inventory pieces and integer half-levels', () => {
-  assert.equal(kits.length, 6)
+const old = 'heart brownstone stage holiday pets brandy'.split(' ').map(s => 'kit_' + s)
+const rooms = 'kitchen parlor bath vinyl stoop ginger crypt diner subway garden palace bedroom fort sills couch'.split(' ').map(s => 'kit_' + s)
+test('the six old kits come first and the rooms follow', () => {
+  assert.deepEqual(kits.map(k => k.id), [...old, ...rooms])
+})
+
+test('a room shows off new pieces, says something dry and gives no keepsake away', () => {
+  for (const {id, members, line} of kits) {
+    for (const [block] of members) assert.ok(!catalog.get(block).keepsake, id + ' gives away ' + block)
+    if (!rooms.includes(id)) continue
+    const fresh = new Set(members.map(m => m[0]).filter(b => blocks.findIndex(q => q.id === b) >= 78))
+    assert.ok(fresh.size >= 3, id + ' uses ' + [...fresh])
+    assert.ok(line && line.length <= 70 && !line.includes('|'), id)
+  }
+})
+
+test('unique kits use real inventory pieces and integer half-levels', () => {
   assert.equal(byId.size, kits.length)
   for (const {id, name, members} of kits) {
     assert.match(id, /^kit_[a-z]+$/)

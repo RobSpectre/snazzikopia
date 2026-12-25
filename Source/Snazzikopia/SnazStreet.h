@@ -23,7 +23,12 @@ public:
     int32 BusStop() const;
     int32 BusDestination() const;
     bool OnBus() const;
+    // She read the list and stayed. Her tools go back in her hands.
+    void CloseBus();
     float BusProgress() const;
+    // Whether a car on this street is standing on, or driving over, this spot.
+    // Snazzica's pets keep off the bonnets.
+    bool Occupied(FVector Feet) const;
     // Useful for a map marker or a scripted walk to a parked car.
     FVector NearestCar() const;
 private:
@@ -35,6 +40,7 @@ private:
     void ExitCar(bool bCaught);
     void ExitBus(bool bArrived);
     void OpenBus();
+    bool bWasBuilding=false;
     void Ride(int32 Index);
     void TakeCar(int32 Index);
 };

@@ -2,8 +2,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createWorld } from '../src/world.js'
 import { marquee } from '../src/marquee.js'
+import { bounds, placed } from '../src/props.js'
 
-const { places, boxes, signs, land } = createWorld()
+const { places, boxes, signs, land, props: furniture } = createWorld()
 const lot = places.find(p => p.id === 'lot')
 const onLand = (x,z) => land.some(r => Math.abs(x-r.x)<=r.w/2 && Math.abs(z-r.z)<=r.d/2)
 
@@ -21,8 +22,9 @@ function terrain(x0,x1,z0,z1,expected) {
 }
 
 // Project tilted beams and rotated signs onto the ground using the kit's
-// Z tilt followed by Y yaw. Include sign boards and their actual lettering.
-const props = boxes.concat(signs.flatMap(s=>marquee(s))).filter(p=>!p.sky)
+// Z tilt followed by Y yaw. Include sign boards and their actual lettering,
+// and every part of the sculpted props.
+const props = boxes.concat(signs.flatMap(s=>marquee(s)),furniture.flatMap(placed).map(bounds)).filter(p=>!p.sky)
 function clear(x0,x1,z0,z1,ceiling=Infinity) {
   for (const p of props) {
     const tilt = p.rz || 0, yaw = p.ry || 0

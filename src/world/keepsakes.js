@@ -1,8 +1,9 @@
 // Stops from the previous Christmas. We tuck the details into the architecture
 // so each meeting still has a recognizable setting if all labels are hidden.
 import { solid, glow, iron, lemon, cream, walnut, gold, snow, pine, sides } from './kit.js'
+import { rooftop } from './rooftops.js'
 
-export function keepsakes({b,sign,light,stripe,wreath,beam,tree}) {
+export function keepsakes({b,prop,sign,light,stripe,wreath,beam,tree,garland}) {
   // Beetle House. A pair of handmade bat lanterns, a crooked attic and
   // licorice stripes frame the door.
   for(const i of sides) {
@@ -15,27 +16,18 @@ export function keepsakes({b,sign,light,stripe,wreath,beam,tree}) {
       b(x+j*.07,5.55,-7.83,.07,.06,.04,'#8cff9c',glow)
     }
     b(8+i*.7,5.49,-7.93,.93,1.27,.26,iron,{rz:i*.08})
-    b(8+i*.7,5.49,-7.78,.67,.97,.16,'#daa3ff',{rz:i*.08,glow:true})
+    b(8+i*.7,5.49,-7.78,.67,.97,.16,'#daa3ff',{rz:i*.08,glow:true,finish:'window'})
   }
 
   // October meets December outside Beetle House.
   tree(11.67,-6.72,2.13)
-  b(11,.34,-6.27,.75,.68,.72,'#ff7a24',solid)
-  b(11,.73,-6.27,.17,.16,.14,pine)
-  for(const i of sides) {
-    b(11+i*.165,.423,-5.9,.115,.143,.06,iron,{rz:i*.29})
-    b(11+i*.15,.277,-5.9,.085,.13,.055,iron)
-  }
-  b(11,.226,-5.91,.34,.069,.055,iron)
-  // A crooked witch hat and a strand of orange lights for October 86th.
-  b(11,.83,-6.27,.85,.085,.79,iron,{rz:.13})
-  b(11,.97,-6.27,.48,.28,.48,iron,{rz:.13})
-  b(11,.974,-6.27,.51,.1,.51,'#ad64ce',{rz:.13})
-  b(10.92,1.21,-6.27,.31,.28,.32,iron,{rz:.36})
-  b(10.8,1.39,-6.27,.2,.21,.2,iron,{rz:.68})
+  b(11,.34,-6.27,.75,.68,.72,'#ff7a24',{solid:true,hidden:true})
+  prop('pumpkin-witch',11,0,-6.27,.12)
+  // A strand of orange lights for October 86th. They hang on the little tree,
+  // not on the house behind it.
   for(let j=0;j<9;j++) {
     const a=j*2.4, r=.53-j*.04
-    b(11.67+r*Math.cos(a),.72+j*.14,-6.72+r*Math.sin(a),.12,.12,.12,'#ff8038',glow)
+    b(11.67+r*Math.cos(a),.72+j*.14,-6.72+r*Math.sin(a),.12,.12,.12,'#ff8038',{glow:true,batch:'beetle-bulbs'})
   }
   // Beauty & Essex. The old pawn sign and a trio of golden globes.
   b(14.85,5,4.06,3.46,.83,.15,iron)
@@ -48,17 +40,8 @@ export function keepsakes({b,sign,light,stripe,wreath,beam,tree}) {
   b(18.18,5.73,4.54,1.33,.1,.11,gold)
   b(18.18,5.73,4.26,.11,.1,.61,gold)
   // Ricky's fortieth, tucked into the pawn shop display.
-  const cake=(x,y,w,h,c)=>b(12.59+x,y,4.46,w,h,.27,c)
-  cake(0,.94,1.56,.08,iron)
-  cake(0,1.11,1.28,.27,'#bf3157')
-  cake(0,1.27,1.32,.09,cream)
-  cake(0,1.4,.79,.18,'#bf3157')
-  cake(0,1.51,.84,.075,cream)
-  sign(12.59,1.77,4.51,.79,.44,'40',lemon,iron)
-  for(const i of sides) {
-    cake(i*.53,1.47,.07,.33,'#427c86')
-    b(12.59+i*.53,1.73,4.46,.11,.2,.11,lemon,{shape:'oval',glow:true})
-  }
+  // The cake itself is sculpted (prop/window-cake, placed by shops()).
+  sign(12.59,1.2,4.07,.6,.36,'40',lemon,iron)
 
   // North Moore Street. Three arched windows and a red divided carriage door.
   const fh=(u,y,v,...args)=>b(-15+u,y,4+v,...args)
@@ -91,6 +74,9 @@ export function keepsakes({b,sign,light,stripe,wreath,beam,tree}) {
   }
   fh(0,7.94,-2.41,8,.34,5.34,cream)
   fh(0,8.18,-2.41,8.14,.18,5.48,snow)
+  rooftop({b},-15,8.25,1.6,7.4,4.6,'#9e443f',iron)
+  for(let i=-7;i<=7;i++) fh(i*.5,7.66,.11,.18,.28,.24,cream)
+  garland(-18.6,7.62,4.36,-11.4,7.62,4.36,.36,20)
   // The long side facing the square is visible on the walk home.
   for(const i of sides) {
     const v=-2.41+i*1.16
@@ -149,11 +135,14 @@ export function keepsakes({b,sign,light,stripe,wreath,beam,tree}) {
     const x=-28+3.74*side
     b(x,1.65,14.73,.38,3.3,.38,walnut,solid)
     b(x,.31,14.73,1.28,.62,1.28,'#a36952',solid)
-    for(let i=0;i<7;i++) {
-      const a=i*Math.PI*2/7
-      beam(x,3.1,14.73,x+1.21*Math.cos(a),3.89,14.73+1.21*Math.sin(a),.36,i%2?'#439360':pine)
-      beam(x+1.21*Math.cos(a),3.86,14.73+1.21*Math.sin(a),x+1.72*Math.cos(a),3.24,14.73+1.72*Math.sin(a),.31,i%2?'#5aae7e':'#77b986')
+    for(let j=0;j<5;j++) b(x,.86+j*.48,14.73,.45,.09,.45,'#a36952')
+    for(let i=0;i<14;i++) {
+      // Two rows of pointed fronds. The lower one hangs further out.
+      const a=i*Math.PI/7, low=i%2, far=low?1.62:1.5, y=low?2.72:3.95
+      beam(x+.1*Math.cos(a),3.28,14.73+.1*Math.sin(a),x+far*Math.cos(a),y,14.73+far*Math.sin(a),low?.4:.46,
+        ['#439360',pine,'#5aae7e'][i%3],{shape:'lock'})
     }
+    for(let i=0;i<3;i++) b(x+.17*Math.cos(i*2.1),3.12,14.73+.17*Math.sin(i*2.1),.2,.2,.2,'#a36952',{shape:'oval'})
     b(-28+side*5.29,1.75,13.39,.15,3.5,.15,iron)
     beam(-28+side*5.29,3.5,13.39,-28+side*3.68,5.05,13.39,.17,iron)
     beam(-28+side*3.68,5.05,13.39,-28,5.74,13.39,.17,iron)

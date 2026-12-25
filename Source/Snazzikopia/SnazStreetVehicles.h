@@ -12,13 +12,19 @@ namespace SnazStreetVehicles
     FVector Size(int32 Kind); // Full length, width and height, excluding riders.
     double Radius(int32 Kind); // Rolling radius of the tire.
     FVector Axle(int32 Kind, int32 Corner); // Front left, front right, rear left, rear right.
-    TArray<FSnazPart> Wheel(int32 Kind); // Centered on zero, spins about Y.
 
-    // Pass true for one complete ambient mesh. Otherwise attach four Wheel()
-    // meshes at Axle() for independent steering and rolling. Sedan paint 5
-    // has the checker-cab fittings. Police and bus use fixed liveries.
-    TArray<FSnazPart> Model(int32 Kind, int32 Paint = 0, bool bWheels = false);
+    // Sculpted in src/vehicles.js, in this same frame. The first four kinds
+    // come in six paints, and sedan paint 5 is the checker cab. Police, bus
+    // and karts have one livery each. Bodies never include wheels.
+    FName MeshId(int32 Kind, int32 Paint = 0);
+    FName WheelId(int32 Kind);
 
-    // M14 sign, facing both +X and -X. Ground origin, 28 x 64 x 260 cm.
-    TArray<FSnazPart> StopPole();
+    // A vehicle in the city. With bWheels set it carries four wheels as
+    // children, so hide it with propagation and remove it with Scrap().
+    USceneComponent* Build(ASnazCity& City, int32 Kind, int32 Paint, FVector Origin, bool bWheels = false);
+    // One wheel, attached to its body at the given corner, free to spin about Y.
+    USceneComponent* BuildWheel(ASnazCity& City, int32 Kind, int32 Corner, USceneComponent& Body);
+    USceneComponent* BuildPole(ASnazCity& City, FVector Origin);
+    // Removes a body along with everything attached to it.
+    void Scrap(ASnazCity& City, USceneComponent* Body);
 }

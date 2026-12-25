@@ -5,8 +5,9 @@ import {writeFileSync} from 'node:fs'
 import {createWorld} from '../src/world.js'
 import {marquee} from '../src/marquee.js'
 import {actors} from '../src/actors.js'
-import {form} from '../src/forms.js'
+import {form,puppet} from '../src/forms.js'
 import {blocks} from '../src/blocks.js'
+import {scenery} from '../src/props.js'
 
 const [frame,output,width=1024,samples=5]=process.argv.slice(2)
 const time=Number(frame)/15
@@ -58,7 +59,7 @@ function bowery(actor,joint) {
   }
 }
 const hub=world.groups[0], pivots=new Map(world.groups.map(p=>[p.id,p]))
-for(const p of [...world.boxes,...world.signs.flatMap(marquee)]) {
+for(const p of [...scenery(world),...world.signs.flatMap(marquee)]) {
   // Match the street cutaway during the Bowery shot. The camera begins
   // inside the overhang on the opposite side of the street.
   if(k===2 && p.x===14.85 && p.z===2.27)continue
@@ -79,7 +80,7 @@ for(const [i,actor] of actors(world).entries()){
   const band=id==='guitar'||id==='drums',phase=i*1.832
   const t=time+phase, swing=sin(t*(band?8:2.1))
   y+=band?.07*(1+swing):id==='spook'?0:.013*(1+swing)
-  for(const joint of actor.joints){
+  for(const joint of puppet(actor)){
     if(k===2 && band && actor.stop==='bowery'){bowery(actor,joint);continue}
     const key=joint.id
     const tail=key==='tail', head=key==='head'

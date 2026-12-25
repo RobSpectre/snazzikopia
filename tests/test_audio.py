@@ -16,7 +16,7 @@ VOICES = {"bowery": 14.5, "magic": 14.3, "jim": 16.5, "shed": 11.3,
           "picnic": 21.8, "firehouse": 11.0}
 EFFECTS = {"siren": 2.4, "rev": 2.8, "busdoor": 2.3, "skid": 1.8,
            "cat": 1.6, "cheer": 2.4, "coast": 6.9, "curtain": 2.8,
-           "dog": 1.5, "erase": .7, "gate": .9, "jump": .7, "lift": 5.9,
+           "dog": 1.5, "erase": .7, "gate": .9, "jump": .7, "lift": 5.9, "piano": 2.4,
            "place": .7, "putt": 1.1, "select": .5, "snake": 1.3, "step": .7}
 
 
@@ -30,9 +30,9 @@ class AudioTests(unittest.TestCase):
         files = [(prefix + path.stem, path)
                  for folder, prefix in (("Voice", "voice_"), ("Audio", ""))
                  for path in (CONTENT / folder).glob("*.wav")]
-        self.assertEqual(len(files), 48)
+        self.assertEqual(len(files), 49)
         self.assertCountEqual([key for key, _ in files], CITY["audio"])
-        self.assertEqual(len({key.casefold() for key, _ in files}), 48)
+        self.assertEqual(len({key.casefold() for key, _ in files}), 49)
         durations = {**EFFECTS, **{"voice_" + k: v for k, v in VOICES.items()},
                      **{song["asset"]: song["seconds"] for song in SCORE}}
         self.assertCountEqual(CITY["audio"], durations.keys())

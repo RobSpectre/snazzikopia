@@ -25,28 +25,32 @@ struct FSnazVirtualPads
     bool Activate()
     {
         if (!FParse::Param(FCommandLine::Get(),TEXT("SnazPadTest")) ||
-            Sticks[0] || Sticks[1] || SDL_NumJoysticks()!=0) return false;
-        for (int32 I=0; I<2; ++I)
+            Sticks[0] || Sticks[1] || Count()!=0) return false; // some keyboards count as joysticks
+        return Attach(0) && Attach(1) && (Count()==2 || Fail());
+    }
+
+    // Plug one in, or back in after Disconnect. It gets a new number from SDL.
+    bool Attach(int32 I)
+    {
+        if (Sticks[I]) return false;
+        const int Index=SDL_JoystickAttachVirtual(SDL_JOYSTICK_TYPE_GAMECONTROLLER,
+            SDL_CONTROLLER_AXIS_MAX,SDL_CONTROLLER_BUTTON_MAX,0);
+        if (Index<0) return Fail();
+        Ids[I]=SDL_JoystickGetDeviceInstanceID(Index);
+        if (Ids[I]<0)
         {
-            const int Index=SDL_JoystickAttachVirtual(SDL_JOYSTICK_TYPE_GAMECONTROLLER,
-                SDL_CONTROLLER_AXIS_MAX,SDL_CONTROLLER_BUTTON_MAX,0);
-            if (Index<0) return Fail();
-            Ids[I]=SDL_JoystickGetDeviceInstanceID(Index);
-            if (Ids[I]<0)
-            {
-                SDL_JoystickDetachVirtual(Index);
-                return Fail();
-            }
-            if (!SDL_IsGameController(Index)) return Fail();
-            Sticks[I]=SDL_JoystickOpen(Index);
-            // Virtual joystick triggers span the entire signed range. SDL
-            // maps this to [0,32767] when sending game controller events.
-            if (!Sticks[I] || SDL_JoystickSetVirtualAxis(Sticks[I],SDL_CONTROLLER_AXIS_TRIGGERLEFT,SDL_JOYSTICK_AXIS_MIN)<0 ||
-                SDL_JoystickSetVirtualAxis(Sticks[I],SDL_CONTROLLER_AXIS_TRIGGERRIGHT,SDL_JOYSTICK_AXIS_MIN)<0)
-                return Fail();
+            SDL_JoystickDetachVirtual(Index);
+            return Fail();
         }
+        if (!SDL_IsGameController(Index)) return Fail();
+        Sticks[I]=SDL_JoystickOpen(Index);
+        // Virtual joystick triggers span the entire signed range. SDL
+        // maps this to [0,32767] when sending game controller events.
+        if (!Sticks[I] || SDL_JoystickSetVirtualAxis(Sticks[I],SDL_CONTROLLER_AXIS_TRIGGERLEFT,SDL_JOYSTICK_AXIS_MIN)<0 ||
+            SDL_JoystickSetVirtualAxis(Sticks[I],SDL_CONTROLLER_AXIS_TRIGGERRIGHT,SDL_JOYSTICK_AXIS_MIN)<0)
+            return Fail();
         SDL_JoystickUpdate();
-        return Count()==2 || Fail();
+        return true;
     }
 
     int32 Count() const
@@ -134,6 +138,7 @@ struct FSnazVirtualPads
     bool Activate() { return false; }
     int32 Count() const { return 0; }
     bool Host(bool) { return false; }
+    bool Attach(int32) { return false; }
     bool Menu(bool) { return false; }
     bool Tool(bool) { return false; }
     bool Oppose(bool) { return false; }

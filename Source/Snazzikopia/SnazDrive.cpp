@@ -95,6 +95,25 @@ namespace SnazDriveArt
     }
 }
 
+void FSnazDrive::Puff(ASnazCity& City,FVector At,FVector Way,int32 Count)
+{
+    for (int32 I=0; I<Count; ++I)
+    {
+        auto& Puff=Puffs[NextPuff];
+        NextPuff=(NextPuff+1)%PuffCount;
+        if (!Puff.Mesh.IsValid()) Puff.Mesh=SnazDriveArt::Make(City,true);
+        const FVector Out=Way.IsNearlyZero() ? FRotator(0.,I*360./Count+Random.FRandRange(-20.f,20.f),0.).Vector()
+            : FRotator(0.,Way.Rotation().Yaw+Random.FRandRange(-38.f,38.f),0.).Vector();
+        Puff.Age=0.;
+        Puff.Lifetime=Random.FRandRange(.26f,.38f);
+        Puff.Width=Random.FRandRange(22.f,34.f);
+        Puff.Origin=At+Out*Random.FRandRange(16.f,30.f)+FVector(0.,0.,5.);
+        Puff.Velocity=Out*Random.FRandRange(95.f,175.f)+FVector(0.,0.,Random.FRandRange(30.f,70.f));
+        Puff.Mesh->SetWorldTransform(FTransform(FRotator(0.,Random.FRandRange(0.f,360.f),0.),Puff.Origin,FVector(Puff.Width*.36)));
+        Puff.Mesh->SetVisibility(true);
+    }
+}
+
 void FSnazDrive::Tick(ASnazCity* City,float DeltaSeconds,bool bDriving)
 {
     if (!bDriving && bActive) Reset();
@@ -135,6 +154,16 @@ void FSnazDrive::Tick(ASnazCity* City,float DeltaSeconds,bool bDriving)
     {
         bTracing=false;
         SmokeDelay=0.;
+        // Rolling along, the back wheels only press a pattern into the snow.
+        if (!bActive || !bOnGround) return;
+        const FVector Forward=FRotator(0.,Heading,0.).Vector(), Right(-Forward.Y,Forward.X,0.);
+        for (int32 I=0; I<2; ++I)
+        {
+            const FVector Patch=LastFeet+Forward*RearX+Right*((I?1.:-1.)*HalfTrack);
+            if (FVector::DistSquared2D(Patch,Tire[I])<1600.) continue;
+            City->Stamp(ETrack::Tyre,Patch,Heading,I==0);
+            Tire[I]=Patch;
+        }
     }
 }
 

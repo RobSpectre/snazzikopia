@@ -104,6 +104,28 @@ static void Cancel()
     assert(D.BallZ == 10. && D.BallX == D.X && D.BallY == D.Y);
 }
 
+static void OnAWalk()
+{
+    // She waits a little longer, sits without a second hug and rests after.
+    State D;
+    D.Patience = 1.7;
+    D.Rest = 11.;
+    D.Calm = true;
+    for (int I = 0; I < 50; ++I) D.Step(1./30., true, true, false, false);
+    assert(!D.ToHero);
+    for (int I = 0; I < 3; ++I) D.Step(1./30., true, true, false, false);
+    assert(D.ToHero && !D.Waiting);
+    D.Step(1./30., true, true, true, false);
+    Check(D);
+    assert(D.Waiting && D.Hug == 0.);
+    D.Step(1./30., true, true, true, true);
+    assert(D.Scratch > 0.);
+    for (int I = 0; I < 30*12; ++I) D.Step(1./30., true, true, true, false);
+    assert(!D.ToHero);
+    for (int I = 0; I < 60; ++I) D.Step(1./30., true, true, true, false);
+    assert(D.Waiting);
+}
+
 int main()
 {
     for (double Dt : {1./24., 1./60., 1./144., .1})
@@ -112,5 +134,6 @@ int main()
         Greeting(Dt);
     }
     Cancel();
+    OnAWalk();
     std::puts("SnazDog passed. Ball chase, greetings, pet input, cooldown and cancellation verified.");
 }

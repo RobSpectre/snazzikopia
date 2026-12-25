@@ -336,12 +336,20 @@ void FSnazPark::Midway()
         const FVector Radial=Seat-Center;
         const double Yaw=Radial.SizeSquared2D()>100. ? Radial.Rotation().Yaw : 180.;
         Host->Builder->SetActorLocationAndRotation(Seat,FRotator(0,Yaw,0));
+        const FVector Face=Seat+FVector(0,0,95);
         if (Angle==0)
         {
-            const FVector Eye=Center+FVector(-479,100.*FMath::Sin(.49*Time),370);
-            Camera(Eye,Center*.22+(Seat+FVector(0,0,70))*.78,76.f);
+            // From the boards in front, low enough to look in under a canopy.
+            const FVector Eye=Center+FVector(-560,120.*FMath::Sin(.49*Time),FMath::Clamp(Seat.Z-Center.Z+150.,95.,330.));
+            Camera(Eye,Center*.25+Face*.75,72.f);
         }
-        else Camera(Center+FVector(-670,550,1030),Center,59.f);
+        else
+        {
+            // Travels with her on the side she faces, so nothing of the ride
+            // is between the lens and her smile.
+            const FVector Out=FRotator(0,Yaw,0).Vector(), Side(-Out.Y,Out.X,0);
+            Camera(Face+Out*395.+Side*(120.+40.*FMath::Sin(.31*Time))+FVector(0,0,58),Face+FVector(0,0,6),57.f);
+        }
         Host->Activity=FString::Printf(TEXT("%s   /   %d s   /   All rides on the house"),*Entry.Name,FMath::CeilToInt(Timeout-Time));
     }
     else if (Mode==TEXT("game"))

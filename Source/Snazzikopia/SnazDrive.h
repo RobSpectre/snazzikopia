@@ -15,6 +15,9 @@ struct FSnazDrive
     void Resolve(float Dt, FVector Previous, FVector Feet, FVector& Motion, bool bGrounded);
     void Tick(ASnazCity* City, float DeltaSeconds, bool bDriving);
     void SetVehicle(int32 Kind);
+    // Loose snow from her boots shares the pool of the tyres. Way is where it
+    // flies, or zero for a ring around her.
+    void Puff(ASnazCity& City, FVector At, FVector Way, int32 Count);
     void Reset();
 
     template<class Test>

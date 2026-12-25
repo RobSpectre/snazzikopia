@@ -1,29 +1,39 @@
 #include "SnazSweep.h"
 #include "SnazCity.h"
+#include "SnazMesh.h"
 #include "ProceduralMeshComponent.h"
 
-void FSnazSweep::BuildStatic(USceneComponent* Limb,const TArray<FSnazPart>& Samples)
+void FSnazSweep::BuildStatic(const TArray<FSnazPart>& Samples,SnazMesh::FGeometry& Out)
 {
+    if (Samples.Num()<2) return;
     FSnazSweep Sweep;
-    Sweep.Init(Limb,Samples);
+    Sweep.Skin(Samples,false,Out);
 }
 
 void FSnazSweep::Init(USceneComponent* Limb,const TArray<FSnazPart>& Samples)
 {
     auto* Mesh=Cast<UProceduralMeshComponent>(Limb);
     if (!Mesh || Samples.Num()<2) return;
+    SnazMesh::FGeometry Tail;
+    Skin(Samples,true,Tail);
+    // Replace section zero on the existing limb, keeping its material,
+    // parent, pose and visibility. The topology stays fixed thereafter.
+    SnazMesh::Section(*Mesh,0,Tail);
+}
+
+void FSnazSweep::Skin(const TArray<FSnazPart>& Samples,bool bFur,SnazMesh::FGeometry& Out)
+{
     TArray<FVector> Centers;
-    TArray<FVector2D> UV;
     TArray<FColor> Colors;
-    TArray<int32> Indices;
     const int32 Count=Samples.Num();
     const int32 Cap=Count*Sides;
     Centers.Reserve(Count);
     Radii.SetNumUninitialized(Count);
     Vertices.SetNumUninitialized(Cap+2);
     Normals.SetNumUninitialized(Cap+2);
+    Flow.SetNum(Cap+2);
     Colors.Reserve(Cap+2);
-    UV.Init(FVector2D(.16,0.),Cap+2);
+    auto& Indices=Out.Indices;
     Indices.Reserve(6*Cap);
     for (int32 J=0; J<Sides; ++J)
     {
@@ -38,7 +48,7 @@ void FSnazSweep::Init(USceneComponent* Limb,const TArray<FSnazPart>& Samples)
         {
             Colors.Add(Samples[I].Color);
             if (!I) continue;
-            const int32 A=(I-1)*Sides+J, B=(I-1)*Sides+(J+1)%Sides;
+            const uint32 A=(I-1)*Sides+J, B=(I-1)*Sides+(J+1)%Sides;
             Indices.Append({A,B+Sides,B,A,A+Sides,B+Sides});
         }
     }
@@ -48,12 +58,20 @@ void FSnazSweep::Init(USceneComponent* Limb,const TArray<FSnazPart>& Samples)
     for (int32 J=0; J<Sides; ++J)
     {
         const int32 Next=(J+1)%Sides;
-        Indices.Append({Cap,J,Next,Cap+1,Last+Next,Last+J});
+        for (int32 V : {Cap,J,Next,Cap+1,Last+Next,Last+J}) Indices.Add(V);
     }
     Pose(Centers);
-    // Replace section zero on the existing limb, keeping its material,
-    // parent, pose and visibility. The topology stays fixed thereafter.
-    Mesh->CreateMeshSection(0,Vertices,Indices,Normals,UV,Colors,TArray<FProcMeshTangent>(),false);
+    Out.Vertices.SetNumZeroed(Cap+2);
+    for (int32 I=0; I<Out.Vertices.Num(); ++I)
+    {
+        auto& V=Out.Vertices[I];
+        V.Pos=FVector3f(Vertices[I]);
+        V.Normal=FVector3f(Normals[I]);
+        V.Tangent=FVector3f(Flow[I].TangentX);
+        V.UV[0]=FVector2f(.16f,bFur ? .9f : 0.f);
+        V.UV[1]=bFur ? FVector2f(1.f,1.f) : FVector2f::ZeroVector;
+        V.Color=Colors[I];
+    }
 }
 
 void FSnazSweep::Pose(const TArray<FVector>& Centers)
@@ -77,12 +95,14 @@ void FSnazSweep::Pose(const TArray<FVector>& Centers)
             const FVector Radial=Across*Circle[J].X+Side*Circle[J].Y;
             Vertices[I*Sides+J]=Centers[I]+Radial*Radii[I];
             Normals[I*Sides+J]=(Radial-Tangent*Slope).GetSafeNormal();
+            Flow[I*Sides+J].TangentX=Tangent;
         }
         if (I==0 || I==Last)
         {
             const int32 Cap=Centers.Num()*Sides+(I==Last ? 1 : 0);
             Vertices[Cap]=Centers[I];
             Normals[Cap]=I==0 ? -Tangent : Tangent;
+            Flow[Cap].TangentX=Across;
         }
     }
 }
@@ -92,5 +112,5 @@ void FSnazSweep::Update(USceneComponent* Limb,const TArray<FVector>& Centers)
     auto* Mesh=Cast<UProceduralMeshComponent>(Limb);
     if (!Mesh || Centers.Num()<2 || Centers.Num()!=Radii.Num()) return;
     Pose(Centers);
-    Mesh->UpdateMeshSection(0,Vertices,Normals,TArray<FVector2D>(),TArray<FColor>(),TArray<FProcMeshTangent>());
+    Mesh->UpdateMeshSection(0,Vertices,Normals,TArray<FVector2D>(),TArray<FColor>(),Flow);
 }

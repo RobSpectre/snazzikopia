@@ -1,91 +1,114 @@
-// The catalogue doubles as the source of truth for the Unreal export. Describe
-// each piece on a 16-unit grid, facing +Z. Expose boxes in metres, about the
-// bottom centre of their cell so rotations never change their occupied cell.
-export const blocks = []
-function box(x, y, z, w, h, d, color, options) {
-  return {
-    x: (x + w / 2 - 8) / 16, y: (y + h / 2) / 16, z: (z + d / 2 - 8) / 16,
-    w: w / 16, h: h / 16, d: d / 16, color, ...options
-  }
-}
-const row = (n, fn) => Array.from({length: n}, (_, i) => fn(i))
-const pair = fn => [fn(0), fn(1)]
-const glow = { glow: true }
+// The catalogue doubles as the source of truth for the Unreal export. The 78
+// pieces in this file came first. Everything newer lives in src/blocks/.
+import { box, row, pair, glow, shade, rim, piece as record,
+  iron, gold, cream, ice, ink, mint, red, pine, walnut, oak, ash, brass } from './blocks/shape.js'
+import { cubes } from './blocks/cubes.js'
+import { things, remodel } from './blocks/things.js'
+import { home } from './blocks/home.js'
+import { more } from './blocks/more.js'
+import { letters } from './blocks/letters.js'
+import { keepsakes } from './blocks/keepsakes.js'
 
-const iron = '#293340', gold = '#f6b744', cream = '#fff0c7', ice = '#edf9ff'
-const ink = '#262236', mint = '#41c5aa', red = '#d73848', pine = '#20705a'
-const walnut = '#855039', oak = '#d18b4a', ash = '#7d8594', brass = '#b57236'
+// Shelves of the handpurse, in order. Kits, Boutique and Paint join at runtime.
+export const categories = ['Masonry', 'Tile & metal', 'Timber', 'Textiles', 'Windows & doors', 'Rooms',
+  'Kitchen', 'City', 'Signs', 'Letters', 'Holiday', 'Midnight', 'Sweets', 'Music', 'Pets', 'Nature', 'Keepsakes']
 
-function piece(id, name, category, parts, solid = true) {
-  parts = parts.flat(Infinity)
-  blocks.push({ id, name, category, color: parts[0].color, parts, solid, height: id === 'slab' || id === 'deck' ? 0.5 : 1 })
-}
-// Full-size blocks use contiguous box courses. Recessed joints prevent
-// coincident faces even when players fill a whole wall with the same tile.
-function shade(hex, amount) {
-  return '#' + hex.slice(1).match(/../g).map(s =>
-    Math.max(0, Math.min(255, parseInt(s, 16) + amount)).toString(16).padStart(2, '0')
-  ).join('')
-}
-function courses(color, texture, height = 16) {
-  const seam = shade(color, texture === 'brick' ? 48 : -44)
-  return row(height/4, i => {
-    const y = 4*i
+const old = []
+const piece = (id, name, category, parts, solid = true) =>
+  old.push(record(id, name, category, parts, { solid, height: id === 'slab' || id === 'deck' ? .5 : 1 }))
+
+// Shingles are laid in four courses. Recessed joints prevent coincident faces
+// even when players fill a whole roof with them.
+function shingles(color, finish) {
+  const seam = shade(color, -44), joint = .25, h = 4-joint
+  return row(4, i => {
+    const y = 4*i, start = .5*(i%2), split = i%2 ? 5 : 11
     const tint = shade(color, [0,-8,6,-4][i])
-    const start = texture === 'roof' ? 0.5*(i%2) : 0
-    const joint = texture === 'brick' ? 0.5 : 0.25
-    const split = (texture === 'brick' || texture === 'roof') ? (i%2 ? 5 : 11) : 0
-    const h = 4-joint
     return [
-      split ? [
-        box(start, y+joint, start, split-start, h, 16-2*start, tint),
-        box(split, y+joint, start, joint, h, 16-2*start, seam),
-        box(split+joint, y+joint, start, 16-split-joint-start, h, 16-2*start, shade(tint, 9))
-      ] : box(0, y+joint, 0, 16, h, 16, tint),
-      box(0.125, y, 0.125, 15.75, joint, 15.75, seam)
+      box(start, y+joint, start, split-start, h, 16-2*start, tint, finish),
+      box(split, y+joint, start, joint, h, 16-2*start, seam, finish),
+      box(split+joint, y+joint, start, 16-split-joint-start, h, 16-2*start, shade(tint, 9), finish),
+      box(.125, y, .125, 15.75, joint, 15.75, seam)
     ]
   })
 }
+// Courses, grain and glaze are drawn by the shader on one flat box, or on one
+// box per plank, so walls meet without a seam.
+const planks = (color, n = 4) =>
+  row(n, i => box(0, 4*i, 0, 16, 4, 16, shade(color, [0,-8,6,-4][i]), { finish: 'boards' }))
+const drawn = (color, finish) => [box(0, 0, 0, 16, 16, 16, color, { finish })]
+// Small marks in all four sides, set in from the edge: x, y, wide, tall.
+const onSides = (marks, color) => marks.map(([u, v, w, h], n) => [
+  box(u, v, 15.5, w, h, .5, color), box(16 - u - w, v, 0, w, h, .5, color),
+  ...(n % 2 ? [] : [box(15.5, v, 16 - u - w, .5, h, w, color), box(0, v, u, .5, h, w, color)])
+])
 function tile(id, name, category, color, texture) {
-  if (['brick', 'boards', 'roof'].includes(texture))
-    return piece(id, name, category, courses(color, texture))
+  if (texture === 'planks') return piece(id, name, category, planks(color))
+  if (texture === 'roof' || texture === 'copper')
+    return piece(id, name, category, shingles(color, texture === 'copper' ? { finish: 'metal' } : {}))
+  if (['brick', 'boards', 'tile', 'stone'].includes(texture))
+    return piece(id, name, category, drawn(color, texture))
   if (texture === 'checker' || texture === 'paver') {
     return piece(id, name, category, [
       box(0, 0, 0, 16, 14, 16, texture === 'checker' ? color : shade(color,-38)),
       pair(i => pair(j => box(i*8, 14, j*8, 7.875, 2, 7.875,
-        i === j ? color : texture === 'checker' ? ink : shade(color,10))))
+        i === j ? color : texture === 'checker' ? ink : shade(color,10),
+        { finish: texture === 'checker' ? 'gloss' : 'stone' })))
     ])
   }
   if (texture === 'leaf' || texture === 'holly') {
     return piece(id, name, category, [
       box(0, 0, 0, 16, 14, 16, color),
-      row(3, i => row(3, j => box(0.5+5*i, 14, 0.5+5*j, 5, 2-0.5*((i+j)%2), 5, shade(color, (i*7+j*13)%32)))),
+      row(3, i => row(3, j => box(0.5+5*i, 14, 0.5+5*j, 5, 2-0.5*((i+j)%2), 5, shade(color, (i*7+j*13)%32),
+        id === 'grass' ? { finish: 'turf' } : {}))),
       texture === 'holly' ? [box(3, 14, 15.5, 2, 1.5, 0.5, red), box(5, 15, 15.5, 2, 1, 0.5, red),
         box(15.5, 14, 7, .5, 2, 2, red), box(15.5, 14, 9, .5, 1, 1, red)] : []
     ])
   }
   if (texture === 'bark' || texture === 'birch') {
+    // Long furrows in the cedar, and the short dark dashes a birch has.
+    const marks = texture === 'bark' ?
+      [[1.5, .2, .9, 9.5], [4.5, 4.5, .9, 10.8], [7.5, .2, .9, 6.5], [10.5, 3, .9, 12.2], [13.5, .2, .9, 8]] :
+      [[1.5, 12.5, 4, .7], [9.5, 10.5, 5, .7], [4, 7, 3.5, .7], [11, 4, 3, .7], [1, 2.5, 5, .7]]
     return piece(id, name, category, [
-      box(0, 0, 0, 16, 15.5, 16, color),
+      box(.15, 0, .15, 15.7, 15.5, 15.7, color), onSides(marks, shade(color, texture === 'bark' ? -34 : -150)),
       rim(15.5, .5, 0, 2, shade(color,-30)),
       rim(15.5, .5, 2, 2, shade(color,30)),
       box(4, 15.5, 4, 8, .5, 8, shade(color,10))
     ])
   }
+  if (id === 'soil') return piece(id, name, category, [
+    box(.15, 0, .15, 15.7, 15.8, 15.7, color),
+    // Pebbles, some crumbs on top, and the worm the shelf promises.
+    onSides([[2, 3, 2.5, 1.5], [10.5, 7, 3, 2], [5.5, 11, 1.5, 1.2]], '#a58a82'),
+    onSides([[6.5, 5.5, 2, 1.3], [12, 2, 1.5, 1.2]], '#5f3a34'),
+    box(2.5, 15.8, 3, 2, .2, 2, shade(color, -26)), box(9.5, 15.8, 5, 3, .2, 2, shade(color, 18)),
+    box(5, 15.8, 10.5, 1.6, .2, 1.6, shade(color, 18)), box(11.5, 15.8, 11.5, 2, .2, 2, shade(color, -26)),
+    box(6.5, 15.8, 7, 3, .2, .9, '#f09aa8'), box(5.6, 15.8, 7.9, .9, .2, 2, '#f09aa8')
+  ])
+  if (id === 'asphalt') return piece(id, name, category, [
+    // Gravel in the sides, and one dash of the line down the middle.
+    box(.15, 0, .15, 15.7, 15.8, 15.7, color),
+    onSides([[1.5, 2, 1.2, .9], [7, 6.5, 1, .8], [12.5, 3.5, 1.3, .9]], shade(color, 46)),
+    onSides([[4, 10.5, 1.1, .9], [11, 12, 1, .8]], shade(color, 24)),
+    box(7.1, 15.8, 3, 1.8, .2, 10, '#ffe2a0')
+  ])
+  if (id === 'powder') return piece(id, name, category, [
+    // Somebody has been here already, and she has four toes.
+    box(0, 0, 0, 16, 15.8, 16, color, { finish: 'drift' }),
+    box(6, 15.8, 7.6, 4, .2, 3, shade(color, -34)), box(4.4, 15.8, 6, 1.6, .2, 1.8, shade(color, -34)),
+    box(6.3, 15.8, 4.6, 1.5, .2, 2, shade(color, -34)), box(8.4, 15.8, 4.6, 1.5, .2, 2, shade(color, -34)),
+    box(10.2, 15.8, 6, 1.6, .2, 1.8, shade(color, -34))
+  ])
+  // A paler skin on top. Ice and marble run on into the next cube.
+  const finish = { ice: 'gloss', marble: 'gloss' }[id], inset = finish ? 0 : .125
   piece(id, name, category, [
-    box(0, 0, 0, 16, 15.5, 16, color),
-    box(.125, 15.5, .125, 15.75, .5, 15.75, shade(color, texture === 'frost' ? 12 : 6))
+    box(0, 0, 0, 16, 15.5, 16, color, finish === 'gloss' ? { finish } : {}),
+    box(inset, 15.5, inset, 16-2*inset, .5, 16-2*inset, shade(color, texture === 'frost' ? 12 : 6), finish ? { finish } : {})
   ])
 }
-function steps(color) {
-  return row(4, i => box(0, 0, i * 4, 16, 16 - i * 4, 4, color))
-}
-function rim(y, h, inset, edge, color) {
-  const n = 16 - inset * 2
-  return pair(i => [
-    box(inset, y, inset + i * (n - edge), n, h, edge, color),
-    box(inset + i * (n - edge), y, inset + edge, edge, h, n - edge * 2, color)
-  ])
+function steps(color, finish) {
+  return row(4, i => box(0, 0, i * 4, 16, 16 - i * 4, 4, color, { finish }))
 }
 function windowFrame(color, glass) {
   return [
@@ -103,13 +126,13 @@ function windowFrame(color, glass) {
 // Starter belt
 piece('snow', 'First snow', 'Nature', [
   box(0, 0, 0, 16, 11, 16, '#835446'),
-  box(0, 11, 0, 16, 5, 16, ice)
+  box(0, 11, 0, 16, 5, 16, ice, { finish: 'drift' })
 ])
 tile('brick', 'Village brick', 'Masonry', '#bc5040', 'brick')
-tile('oak', 'Honey oak', 'Timber', '#dfa15f', 'boards')
-piece('glass', 'Frosted window', 'Details', windowFrame('#d7f0ef', '#80e8ef'))
+tile('oak', 'Honey oak', 'Timber', '#dfa15f', 'planks')
+piece('glass', 'Frosted window', 'Windows & doors', windowFrame('#d7f0ef', '#80e8ef'))
 tile('roof', 'Slate shingles', 'Masonry', '#52668a', 'roof')
-piece('stairs', 'Brownstone steps', 'Masonry', steps('#9b5d50'))
+piece('stairs', 'Brownstone steps', 'Masonry', steps('#9b5d50', 'stone'))
 tile('hedge', 'Holly hedge', 'Nature', '#217557', 'holly')
 piece('lantern', 'Gaslight', 'City', [
   box(3, 0, 3, 10, 2, 10, iron),
@@ -140,29 +163,29 @@ piece('gift', 'A little something', 'Holiday', gift(red, gold))
 // Stackable architecture
 tile('brownstone', 'Brownstone', 'Masonry', '#9b5d50', 'stone')
 tile('marble', 'Museum marble', 'Masonry', '#eee3c7', 'marble')
-tile('asphalt', 'Asphalt', 'Masonry', '#46495c', 'stone')
+tile('asphalt', 'Asphalt', 'Masonry', '#46495c', 'earth')
 tile('paver', 'Bluestone pavers', 'Masonry', '#8896af', 'paver')
-tile('subway', 'Subway tile', 'Masonry', '#d6ede6', 'brick')
-tile('copper', 'Verdigris roof', 'Masonry', '#489f91', 'roof')
-tile('checker', 'Diner floor', 'Masonry', '#faf1cd', 'checker')
+tile('subway', 'Subway tile', 'Tile & metal', '#d6ede6', 'tile')
+tile('copper', 'Verdigris roof', 'Tile & metal', '#489f91', 'copper')
+tile('checker', 'Diner floor', 'Tile & metal', '#faf1cd', 'checker')
 tile('clay', 'Terracotta', 'Masonry', '#db784e', 'roof')
 tile('concrete', 'Limestone', 'Masonry', '#e1c7a4', 'stone')
 tile('rose', 'Rose brick', 'Masonry', '#c98891', 'brick')
-piece('slab', 'Stone slab', 'Masonry', [box(0, 0, 0, 16, 8, 16, '#8997ae')])
+piece('slab', 'Stone slab', 'Masonry', [box(0, 0, 0, 16, 8, 16, '#8997ae', { finish: 'stone' })])
 piece('column', 'Library column', 'Masonry', [
-  box(2, 2, 2, 12, 12, 12, '#f9ecd8'),
-  pair(i => box(0, 14 * i, 0, 16, 2, 16, '#f2d5a2'))
+  box(2, 2, 2, 12, 12, 12, '#f9ecd8', { finish: 'stone' }),
+  pair(i => box(0, 14 * i, 0, 16, 2, 16, '#f2d5a2', { finish: 'stone' }))
 ])
-tile('walnut', 'Black walnut', 'Timber', walnut, 'boards')
+tile('walnut', 'Black walnut', 'Timber', walnut, 'planks')
 tile('cedar', 'Cedar log', 'Timber', '#985c3a', 'bark')
 tile('birch', 'Birch log', 'Timber', '#fcecd3', 'birch')
 tile('blue', 'Robin egg blue', 'Timber', '#54b8c6', 'boards')
 tile('pink', 'Cotton candy', 'Timber', '#eb91a3', 'boards')
 tile('cream', 'Vanilla siding', 'Timber', '#ffebc4', 'boards')
-piece('deck', 'Decking', 'Timber', courses('#dfa15f', 'boards', 8))
-piece('woodsteps', 'Oak stairs', 'Timber', steps('#dfa15f'))
+piece('deck', 'Decking', 'Timber', planks('#dfa15f', 2))
+piece('woodsteps', 'Oak stairs', 'Timber', steps('#dfa15f', 'boards'))
 piece('crate', 'Market crate', 'Timber', [
-  box(1, .5, 1, 14, 15, 14, '#9d623c'),
+  box(1, .5, 1, 14, 15, 14, '#9d623c', { finish: 'boards' }),
   rim(0, 2, 0, 2, oak), rim(14, 2, 0, 2, oak),
   pair(x => pair(z => box(13*x, 2, 13*z, 3, 12, 3, oak))),
   row(4, i => box(3 + i * 2.5, 2 + 3*i, 15, 2.5, 3, 1, oak))
@@ -178,22 +201,22 @@ piece('fence', 'Ranch rail', 'Timber', [
   box(6, 0, 6, 4, 16, 4, walnut),
   pair(i => box(0, 4 + i * 7, 7, 16, 2, 2, oak))
 ])
-piece('clear', 'Sea glass', 'Details', [
+piece('clear', 'Sea glass', 'Windows & doors', [
   pair(i => [
     rim(15*i, 1, 0, 1, '#92ddec'),
     pair(j => box(15*i, 1, 15*j, 1, 14, 1, '#92ddec')),
     box(1+i, 11+i, 15, 1, 1, 1, ice), box(15, 4-i, 1+i, 1, 1, 1, ice)
   ])
 ])
-piece('brass', 'Brass casement', 'Details', windowFrame(brass, '#ffdf81'))
-piece('balcony', 'Juliet railing', 'Details', [
+piece('brass', 'Brass casement', 'Windows & doors', windowFrame(brass, '#ffdf81'))
+piece('balcony', 'Juliet railing', 'Windows & doors', [
   pair(i => box(0, 12*i, 6, 16, 2, 4, iron)),
   row(4, i => [
     box(1 + 4*i, 2, 7, 2, 10, 2, iron),
     box(.75 + 4*i, 6, 6, 2.5, 2, 4, gold)
   ])
 ])
-piece('books', 'Rare books', 'Details', [
+piece('books', 'Rare books', 'Rooms', [
   box(0, 0, 0, 16, 16, 12, walnut),
   row(3, i => box(0, 7*i, 12, 16, 2, 4, walnut)),
   pair(i => box(.125+14*i, .125, 12.25, 1.75, 15.75, 3, walnut)),
@@ -203,7 +226,7 @@ piece('books', 'Rare books', 'Details', [
       [mint, '#a43332', '#d1953d', '#257999', '#77325c', '#368658'][(i + j*3) % 6])
   }))
 ])
-piece('sofa', 'Velvet chair', 'Details', [
+piece('sofa', 'Velvet chair', 'Rooms', [
   box(1, 2, 1, 14, 4, 14, '#88294f'),
   box(1, 6, 1, 14, 9, 4, '#b83b5a'),
   box(3, 6, 5, 10, 2, 10, '#dc515d'),
@@ -212,13 +235,13 @@ piece('sofa', 'Velvet chair', 'Details', [
     pair(j => box(2 + 10*i, 0, 2 + 10*j, 2, 2, 2, walnut))
   ])
 ])
-piece('table', 'Café table', 'Details', [
+piece('table', 'Café table', 'Rooms', [
   box(0, 10, 0, 16, 2, 16, '#fae7bc'),
   box(6, 2, 6, 4, 8, 4, '#655043'),
   box(3, 0, 3, 10, 2, 10, brass)
 ])
-piece('rug', 'Plum rug', 'Details', [box(0, 0, 0, 16, 0.5, 16, '#ae4268')], false)
-piece('fireplace', 'Hearth', 'Details', [
+piece('rug', 'Plum rug', 'Textiles', [box(0, 0, 0, 16, 0.5, 16, '#ae4268', { finish: 'knit' })], false)
+piece('fireplace', 'Hearth', 'Rooms', [
   box(0, 0, 1, 16, 13, 7, '#b75243'),
   box(3, 0, 8, 10, 10, 1, ink),
   pair(i => box(13*i, 0, 8, 3, 13, 6, '#aa4b32')),
@@ -310,10 +333,11 @@ piece('bench', 'Park bench', 'City', [
   ])
 ])
 piece('post', 'Midnight mail', 'City', [
-  box(2, 4, 2, 12, 11, 12, '#2865bd'), box(3, 15, 3, 10, 1, 10, '#347bca'),
-  pair(i => pair(j => box(2 + 10*i, 0, 2 + 10*j, 2, 4, 2, iron))),
-  box(3, 11, 14, 10, 2, 1, ink), box(3, 10, 14, 10, 1, 2, '#649ace'),
-  box(5, 5, 14, 6, 4, 1, ice), box(6, 6, 15, 4, 2, 0.5, red)
+  // As slim as the sculpt, or you would walk into thin air in front of it.
+  box(4.25, 4, 4.75, 7.5, 11, 6.5, '#2865bd'), box(5, 15, 5.25, 6, 1, 5.5, '#347bca'),
+  pair(i => pair(j => box(4.25 + 6*i, 0, 4.75 + 5*j, 1.5, 4, 1.5, iron))),
+  box(5, 11, 11.25, 6, 2, .5, ink), box(5, 10, 11.25, 6, 1, 1, '#649ace'),
+  box(6, 5, 11.25, 4, 4, .5, ice), box(6.75, 6, 11.75, 2.5, 2, .25, red)
 ])
 piece('tower', 'Rooftop tank', 'City', [
   box(2, 5, 2, 12, 8, 12, oak), pair(i => [
@@ -329,7 +353,7 @@ piece('awning', 'Coney stripes', 'City', [
     box(2*i, 11, 15, 2, 3, 1, i%2 ? red : cream)
   ])
 ])
-piece('neon', 'Neon heart', 'City', [
+piece('neon', 'Neon heart', 'Signs', [
   box(0, 1, 6, 16, 14, 2, ink),
   pair(i => [
     box(3 + i*6, 12, 8, 4, 1, 1, '#ff4081', glow),
@@ -399,7 +423,7 @@ piece('hide', 'Spookerton’s cave', 'Pets', [
 ])
 
 // Date-night keepsakes
-piece('pumpkin', 'Jack-o’-lantern', 'Holiday', [
+piece('pumpkin', 'Jack-o’-lantern', 'Midnight', [
   box(3, 1, 2, 10, 11, 12, '#f77923'), box(4, 0, 3, 8, 1, 10, '#d65618'),
   box(4, 12, 3, 8, 1, 10, '#ff9b33'), box(7, 13, 6, 3, 2, 3, pine),
   box(6, 15, 6, 3, 1, 3, '#77a33c'), box(9, 13, 9, 4, 1, 2, '#85bc46'),
@@ -414,7 +438,7 @@ piece('pumpkin', 'Jack-o’-lantern', 'Holiday', [
   box(8, 4, 14, 2, 1, 1, gold, glow)
 ], false)
 
-piece('cups', 'Two of Cups', 'Details', [
+piece('cups', 'Two of Cups', 'Rooms', [
   box(0, 0, 2, 16, 1, 12, '#633d91'),
   pair(i => [
     box(0, 1, 2 + 11*i, 16, 0.5, 1, gold),
@@ -443,7 +467,7 @@ piece('popcorn', 'Extra butter', 'City', [
     [cream, '#ffda72', ice, '#ffef99'][(i + 3*j) % 4])))
 ], false)
 
-piece('purse', 'Bottomless handpurse', 'Details', [
+piece('purse', 'Bottomless handpurse', 'Rooms', [
   box(1, 1, 4, 14, 7, 8, '#191622'), box(2, 0, 4, 12, 1, 8, ink),
   box(2, 8, 4, 12, 2, 8, '#302836'), box(3, 10, 6, 10, 0.5, 4, '#0e0d17'),
   box(3, 4, 12, 10, 4, 0.5, ink), box(6, 5, 12.5, 4, 2, 1, gold),
@@ -488,7 +512,7 @@ piece('hotdog', 'Boardwalk hot dog', 'City', [
   ])
 ], false)
 
-piece('witch', 'Witching hour', 'Holiday', [
+piece('witch', 'Witching hour', 'Midnight', [
   box(0, 0, 3, 16, 1, 10, '#493669'), pair(i => box(3, 0, 13*i, 10, 1, 3, ink)),
   box(2, 1, 2, 12, 2, 12, ink), box(3, 3, 3, 10, 3, 10, '#bc3976'),
   box(6, 3, 13, 4, 3, 1, gold), box(7, 4, 14, 2, 1, 0.5, ink),
@@ -498,7 +522,7 @@ piece('witch', 'Witching hour', 'Holiday', [
   box(8, 7, 12, 1, 1, 0.5, cream, glow), box(6, 10, 11, 1, 1, 0.5, gold, glow)
 ], false)
 
-piece('snooze', 'Five more minutes', 'Details', [
+piece('snooze', 'Five more minutes', 'Rooms', [
   box(2, 3, 5, 12, 8, 6, '#ed4863'), box(4, 1, 5, 8, 2, 6, red),
   box(4, 11, 5, 8, 1, 6, red), box(3, 3, 11, 10, 8, 1, cream),
   pair(i => [
@@ -523,3 +547,106 @@ piece('ferry', 'Tiny Staten Island ferry', 'City', [
   box(4, 9, 5, 8, 2, 6, cream), box(5, 9, 11, 6, 1, 0.5, '#40779d'),
   box(3, 11, 5, 3, 1, 6, '#ef6124'), box(10, 11, 5, 3, 1, 6, '#ef6124')
 ], false)
+
+// One dry sentence each for the shelf.
+const lines = {
+  snow: 'Comes with the dirt it landed on.',
+  brick: 'Held up by habit and a little mortar.',
+  oak: 'Creaks only after midnight.',
+  glass: 'Breathe on it and draw something.',
+  roof: 'Sheds its snow on whoever is leaving.',
+  stairs: 'For sitting, mostly.',
+  hedge: 'Looks soft. Isn’t.',
+  lantern: 'Warm light, no gas bill.',
+  gift: 'Shake it. Everyone does.',
+  brownstone: 'Costs more than it looks, and it looks it.',
+  marble: 'Do not touch. You touched it.',
+  asphalt: 'Potholes sold separately.',
+  paver: 'Every other one wobbles.',
+  subway: 'Clean until the next train.',
+  copper: 'It used to be orange. So did the statue.',
+  checker: 'Your move.',
+  clay: 'Pretends it’s warmer here.',
+  concrete: 'What banks wear.',
+  rose: 'Brick, but it blushed.',
+  slab: 'Half a block. All of the weight.',
+  column: 'Stands around looking educated.',
+  walnut: 'Dark, handsome, shows every crumb.',
+  cedar: 'Smells like a good closet.',
+  birch: 'Comes with its own stationery.',
+  blue: 'One robin. Very productive.',
+  pink: 'Sticky in spirit only.',
+  cream: 'Plain on purpose.',
+  deck: 'Barefoot season starts in May.',
+  woodsteps: 'The third one squeaks.',
+  crate: 'Held oranges once. Holds opinions now.',
+  picket: 'Keeps nothing out, politely.',
+  fence: 'For leaning on and squinting.',
+  clear: 'There is a wall here. Mind your nose.',
+  brass: 'Opens onto a better class of weather.',
+  balcony: 'Room for one speech.',
+  books: 'Reading the spines counts.',
+  sofa: 'Seats one. Expect a cat.',
+  table: 'Two coffees and no laptop.',
+  rug: 'Covers the stain you haven’t made yet.',
+  fireplace: 'The cats have already voted.',
+  grass: 'Keep off. Ada can’t read.',
+  ice: 'Falls included.',
+  leaves: 'You’ll find them in the carpet until June.',
+  powder: 'Too good to shovel.',
+  soil: 'Full of potential and one worm.',
+  planter: 'They bloom out of spite.',
+  fir: 'Comes pre-snowed.',
+  tree: 'The low ornaments never last.',
+  lights: 'Untangled by somebody very patient.',
+  snowman: 'Retires in March.',
+  candle: 'Small, but it has the whole room.',
+  cane: 'Somebody licked the left side.',
+  mintgift: 'It isn’t socks.',
+  hydrant: 'Ada has notes.',
+  bench: 'Fits two people and a pretzel.',
+  post: 'The last pickup was yesterday.',
+  tower: 'Every roof has one. Nobody looks inside.',
+  awning: 'Shade in July, drama in January.',
+  neon: 'Buzzes when it means it.',
+  amp: 'Goes to ten. That’s plenty.',
+  keys: 'One key sticks. It’s always the same one.',
+  guitar: 'Three chords come preinstalled.',
+  drum: 'The neighbors have been told.',
+  stage: 'Stand here and mean it.',
+  mic: 'Is this on? It’s on.',
+  bowl: 'Empty again. Or still.',
+  bed: 'It’s hers. Don’t test this.',
+  cat: 'Excellent views, mostly of you.',
+  hide: 'By appointment only.',
+  pumpkin: 'Smiles like it knows the rent.',
+  cups: 'It’s a card. It’s also a toast.',
+  popcorn: 'Extra butter, extra napkins.',
+  purse: 'Fits a brownstone. Can’t find the keys.',
+  roller: 'The slowest getaway in Brooklyn.',
+  hotdog: 'Mustard first. Questions later.',
+  witch: 'Strikes twelve and stays there.',
+  snooze: 'It’s been five minutes since Tuesday.',
+  ferry: 'It’s free, and worth twice that.'
+}
+// What a piece does when somebody walks up to it, and the light it throws, in
+// metres. src/blocks/shape.js explains the fields.
+const lamp = (color, radius, y) => ({ use: 'lamp', light: { color, radius, y } })
+const roles = {
+  lantern: lamp('#ffc676', 4.5, .9), candle: lamp('#ffc676', 2.5, .8), tree: lamp('#ffd98a', 3, .9),
+  lights: lamp('#ffb070', 3, .8), neon: lamp('#ff4081', 3.5, .8), pumpkin: lamp('#ff9a3c', 3, .7),
+  stage: lamp('#ff6a9a', 3.5, .9), fireplace: { ...lamp('#ff9a4a', 4.5, .7), use: 'fire' },
+  sofa: { use: 'sit', seat: .5 }, bench: { use: 'sit', seat: .44 }, keys: { use: 'piano' },
+  gift: { use: 'gift' }, mintgift: { use: 'gift' }, bowl: { use: 'dish' }
+}
+// What a dye looks for where the first box is the wrong part of the piece: the
+// frame of a window and not its glints, the snow and not the dirt under it, the
+// tube of a neon sign, the red of an awning, and the shaft with its two caps.
+const paints = { glass: '#d7f0ef', brass, snow: ice, neon: '#ff4081', awning: red, column: '#f5e0bd' }
+// Old builds find their pieces by id, so a remodel only adds to a record.
+for (const b of old) {
+  const { id, solid, height } = b
+  Object.assign(b, { line: lines[id] }, paints[id] && { tint: paints[id] }, roles[id], remodel[id], { id, solid, height })
+}
+// New pieces go after the old ones, never between them.
+export const blocks = [old, cubes, things, home, more, letters, keepsakes].flat()

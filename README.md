@@ -31,11 +31,21 @@ Allow time for compilation, asset import and shaders. Unreal Editor opens a stan
 3. Follow the mint arrow to Brandy Library. Walk the bridges of a condensed, continuous New York or choose a [map](Previews/map.png) stop. The gold star marks the next destination. Ten punches on the ticket track the ten big stops. The cats host the opening and a return to Tribeca along the way.
 4. Take detours. There are **85 places to visit** across 21 map destinations, 61 Luna Park attractions and three shopping stations. Some pets appear later in the itinerary.
 
-Give the pets a little time. Stand still in Tribeca and Fleur and Molly may wind around your legs. At Coney Island, say [hello to Ada](Previews/hello.png), then stop beside her. She’ll chase her ball, grab your leg for a hug and sit down. Click her head, press **P** or choose **Pet Ada’s head** with Xbox **A** to give her a good scratch. She waits for you. Walk away and she goes straight back to her ball.
+Fleur and Molly walk the city with you from the start. Ada joins after you meet her at Coney Island, and Spookerton slithers along after your round of golf. They trot behind you, gather round when you stop and wait out of the way while you drive, ride, play a game or build with Rob.
+
+Give the pets a little time. Stand still in Tribeca and Fleur and Molly may wind around your legs. At Coney Island, say [hello to Ada](Previews/hello.png), then stop beside her. She’ll chase her ball, grab your leg for a hug and sit down. Click her head, press **P** or choose **Pet Ada’s head** with Xbox **A** to give her a good scratch. She waits for you. Once you've met, stop anywhere in the city and she'll come and sit by your leg for another.
+
+The pets have opinions. Their paper cards pop up as you walk and wait while you talk, fight or ride. Change your outfit at Velvet Voltage and all four dress to match.
+
+## The case of the missing ornaments
+
+There's a bare patch on the tree in Tribeca, exactly one cat tall. Keep an eye out near each stop and pick up what you find. Molly keeps the file. Open the Snazzidex and turn the page with the arrow keys or Xbox **LB / RB** to see her notes and suspects.
+
+Some neighbors could use a hand, too. Say hello to people on the street and listen for a favor. There's no timer and no wrong answer. Each of the six favors earns a keepsake for your home.
 
 ## Getting around
 
-Use the Xbox **D-pad** or left stick to browse menus, **A** to choose and **B** to go back. **LB / RB** flip pages in the catalog and Luna Park guide. Move the mouse or press a keyboard control to switch back.
+Use the Xbox **D-pad** or left stick to browse menus, **A** to choose and **B** to go back. **LB / RB** flip pages in the catalog, the Luna Park guide and help. Move the mouse or press a keyboard control to switch back.
 
 | While exploring | Mouse and keyboard | Xbox |
 | --- | --- | --- |
@@ -81,6 +91,17 @@ The [rooftop portrait](Previews/Snazzimon.png) shows all six together. Choose **
 | Mint | Dodge the counterattack to keep your hearts. | **Shift** or **D** | **X** |
 | Gold | Throw your Snazziball. | **Space** | **A** |
 
+Your pets fight beside you. Good strikes and dodges fill the **Paw Meter**, and the bright middle of a stripe is a **Perfect** that fills it faster. When it's full, press **R** or Xbox **Y**, or click a portrait, to call a pet. Switch pets with **Q / E**, **1–4** or the Xbox bumpers.
+
+| Pet | Move | What it does |
+| --- | --- | --- |
+| Fleur | Pounce | Knocks down guard and widens your next stripe. |
+| Molly | Zoomies | Slows everything down. |
+| Ada | Fetch | Catches one attack and brings back one missed throw. |
+| Spookerton | Hypno-coil | Makes the throw easier. |
+
+Each Snazzimon has a soft spot for one pet, shown under its name. Fleur and Molly are there from the first battle. Ada and Spookerton join once they're walking with you. You never need an assist to win.
+
 Take your time on strikes and throws. Only the counterattack is on a timer. A missed throw widens the target, and the fourth throw always catches. Lose all three hearts and **Retry** gives you a free rematch with an easier target. Leave before the catch with **Esc** or Xbox **B** and you can try again later. The date waits for you.
 
 Choose **Rematch** in the Snazzidex for a free practice battle. It leaves the date and credits untouched. Friends met in an earlier version count as caught and can play rematches too.
@@ -101,20 +122,35 @@ Buy once. Materials stay unlimited under **Boutique**. Return to Velvet Voltage 
 
 ## Build in the city
 
-**Tab** or Xbox **Y** opens the capacious handpurse with 78 unlimited pieces and six [kits](Previews/kits.png) before any shopping. Choose [Recent](Previews/recent.png) for your last 12 picks this session. During play, **1–9** select starter pieces. **B** or Xbox **X** switches between building and exploring.
+**Tab** or Xbox **Y** opens the capacious handpurse with 197 unlimited pieces and 21 [kits](Previews/kits.png) before any shopping, from a claw-foot bath to a pet palace. Seven keepsakes join them as you earn them. Choose [Recent](Previews/recent.png) for your last 15 picks this session. **B** or Xbox **X** switches between building and exploring.
 
-Aim at open land or a block face to stack terrain blocks. Place a whole kit in one move, then edit individual pieces. The sculpted cast and fixed city scenery stay intact.
+| In the handpurse | Mouse and keyboard | Xbox |
+| --- | --- | --- |
+| Turn the page | Scroll, or **A / D** | **LB / RB** |
+| Change shelves | Click a tab, or **W / S** | **LT / RT** |
+| Keep a piece on your belt | Point at it and press **1–9** | Mouse and keyboard only |
+
+Aim at open land or a block face to stack terrain blocks. Hold and pull to lay a whole row or floor. Place a whole kit in one move, then edit individual pieces. The sculpted cast and fixed city scenery stay intact.
 
 | While building | Mouse and keyboard | Xbox |
 | --- | --- | --- |
 | Aim | Move the mouse | Right stick, press to recenter |
 | Place or erase | Left-click or right-click | **RT / LT** |
+| Place or erase a row | Hold the button and pull | Hold **RT / LT** and move the cursor |
+| Let go of a row | **Esc** or the other mouse button | The other trigger |
+| Copy a piece, with its paint | **C** or middle-click | Press the right stick over it |
+| Take a piece from your belt | **1–9** | Use the handpurse |
 | Rotate the preview | **R** | D-pad **up** |
 | Undo or redo | **Z / Y** | D-pad **left / right** |
 | Save immediately | Click **Save** | D-pad **down** |
 
+Pick one of twelve pots from the **Paint** shelf and click or pull over your pieces to color them. The rinse sponge takes the paint off again.
+
+Plenty of pieces do something. Stand beside one and press **Enter** or Xbox **A**, or click it. Switch on lamps, light the hearth, put on a record, knock on a door, fill Ada's dish or open a present. The upright piano knows one carol. Every press is the next note, so two of you can play it together. Sit on a chair, bench, stool or couch, then walk or jump to get up. Put a window in the wall and see who moves in.
+
 ## Stay out late
 
+- Slide across the rink, wave at the seals and the little ferry by Tribeca, and cheer on the polar bear swim at Coney Island. Look up at the roofs and into the shop windows. Somebody is usually up to something.
 - The [Luna Park guide](Previews/park.png) has the Cyclone, 36 more rides, 15 games, eight food stops and two shops. **C** or Xbox **X** changes views on rides and at the [Sideshow](Previews/obsidian.png). **Space** or Xbox **A** toggles repeat laps on the Cyclone. At a midway game, click or press **Space** or Xbox **A** when the pointer meets mint. One hit in three tries wins.
 - Start the NYC Marathon on Staten Island and follow the gates. At Punk Rock Mini Golf, click to putt or aim with either stick and press **A**. Aim farther from the ball for more power. Finish to record a personal best. Your fastest time and lowest score survive a replay of the date.
 - Press **N** or Xbox **D-pad down** for an encore at a concert. Original stage characters and a custom [score](Notes/Score.json) accompany the real venue memories. Look for a different routine at [Irving Plaza](Previews/irving.png), [Town Hall](Previews/townhall.png), [Bowery Ballroom](Previews/bowery.png), [Le Poisson Rouge](Previews/lpr.png), [Terminal 5](Previews/terminal5.png) and [Carnegie Hall](Previews/carnegie.png).
@@ -127,6 +163,8 @@ After the date, **Help → Replay date → Back to Tribeca** keeps your builds, 
 
 ## Behind the scenes
 
+The pictures and films linked in this guide show an earlier version. The cast, the city and the menus have been remade since.
+
 [For Jessica](Previews/For-Jessica.mp4) pairs city renders with [Fleur’s delivery](Previews/Fleur-Delivery.png) and [Rob’s note](Previews/Reading-Robs-Note.png) captured in Unreal. You can also see [Ada at Coney Island](Previews/Ada-at-Coney.png) in the game.
 
 [Ada’s greeting](Previews/Ada.mp4) and [the Cyclone ride](Previews/Cyclone.mp4) are offline renders. For a look at handheld mode, see the Unreal captures of [Fleur and Molly](Previews/Tour-Managers.png), [Raveesonic](Previews/Raveesonic.png) and [Spookerton](Previews/Spookerton.png). The [tour managers’ portrait](Previews/portrait.png), [Snazzica’s close-up](Previews/jessica.png) and other reference images can differ from the live game.
@@ -138,7 +176,7 @@ See the [coaster reconstruction notes](Notes/ConeyIsland.md) for approximations.
 
 ### Two keys to the East Village
 
-Back in Tribeca, place **two pieces within nine metres of the cats**, then switch back to exploring and talk to them. The cats have tucked two keys behind the Two of Cups. Follow the gold star to **East Village** and finish the conversation at the gate. The 15 × 15 metre lot is yours. Leave room for two windowsills.
+Back in Tribeca, place **two pieces within nine metres of the cats**, then switch back to exploring and talk to them. The cats have tucked two keys behind the Two of Cups. Follow the gold star to **East Village** and finish the conversation at the gate. The 15 × 15 metre lot is yours. Leave room for two windowsills. Molly has a list for the house, and each pet has wishes of its own. The next one shows at the top of the screen.
 
 ### Invite Rob to build together
 
@@ -154,12 +192,14 @@ Each builder moves, aims and chooses pieces independently. Rob’s **P2** cursor
 
 | Rob’s controls | Xbox | Shared keyboard |
 | --- | --- | --- |
-| Walk | Left stick | Numpad **8 / 4 / 2 / 6** |
+| Walk | Left stick | Numpad **8 / 4 / 2 / 6** or **I / J / K / L** |
 | Aim | Right stick, hold **A** for fine movement, press the stick to recenter | Arrow keys |
-| Previous or next piece | **LB / RB** | **Page Up / Page Down** |
+| Previous or next piece | **LB / RB** | **Page Up / Page Down** or **[ / ]** |
+| Previous or next shelf | D-pad **left / right** | Numpad **- / +**, or **'** for the next one |
 | Copy Snazzica’s selected piece | **Y** | **Home** |
-| Rotate | **X** | **End** |
-| Place or erase | **RT / LT** | **Insert / Delete** |
+| Rotate | **X** | **End** or **\\** |
+| Place or erase | **RT / LT** | **Insert / Delete** or **O / Backspace** |
+| Use a piece, sit or get up | **B** | Numpad **5** or **;** |
 | Join or leave | **Menu** | **U** |
 
 Both builders share one save and one edit history. While building, Snazzica can undo or redo either player’s last edit with **D-pad left / right** or **Z / Y**. Close any open menu before Rob leaves. He also leaves when Snazzica travels elsewhere.

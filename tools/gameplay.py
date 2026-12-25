@@ -19,7 +19,7 @@ RATE = 48000
 # New shots before the crane move, plus the original three-second title hold.
 DELIVERY_FRAMES = 10 * FPS
 OPENING_EXTENSION = 3 * FPS + DELIVERY_FRAMES
-BASE_FRAMES = 653 + OPENING_EXTENSION
+BASE_FRAMES = 680 + OPENING_EXTENSION
 INVITATION_FRAMES = 13 * FPS + DELIVERY_FRAMES  # End just before the scripted Start at 347.
 OPENING_CUES = [(104, "cat", 1.25)]  # Fleur lets go of the letter.
 HOUSE_FRAMES = 185
@@ -50,11 +50,12 @@ CUES = (
     (282, "place", 1.8), (296, "select", 1.0), (317, "cheer", .85),
     (338, "select", 1.0), (359, "cheer", .85),
     (415, "gate", 1.0),
-    (423, "putt", 1.1), (430, "select", 1.0), (442, "jump", .85),
-    (466, "putt", 1.1), (473, "select", 1.0), (486, "jump", .85),
-    (501, "putt", 1.1), (508, "gate", 1.05), (523, "jump", .96),
-    (533, "cheer", 1.1),
-    (575, "dog", 1.65), (600, "lift", 2.7),
+    (427, "putt", 1.1), (430, "select", 1.0), (442, "jump", .85),
+    (470, "putt", 1.1), (473, "select", 1.0), (486, "jump", .85),
+    (505, "putt", 1.1), (508, "gate", 1.05), (523, "jump", .96),
+    (533, "putt", 1.0), (544, "place", 1.5), (548, "place", 1.5), (552, "place", 1.5),
+    (556, "cheer", 1.1), (570, "cat", 1.2),
+    (602, "dog", 1.65), (627, "lift", 2.7),
 )
 
 

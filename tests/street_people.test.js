@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { bounds, placed } from '../src/props.js'
 
 const read = path => readFileSync(new URL('../'+path, import.meta.url), 'utf8')
 const city = JSON.parse(read('Content/Data/City.json'))
@@ -26,8 +27,12 @@ function footprint([n,e,u,l,w,h,color,glow,yaw=0,tilt=0]) {
   const across=c*w+s*h, a=Math.abs(Math.cos(yaw)), b=Math.abs(Math.sin(yaw))
   return [e/100,-n/100,(b*l+a*across)/200,(a*l+b*across)/200]
 }
+// Sculpted props are placed whole. Measure the parts they were modelled from.
+const furniture = (city.props||[]).flatMap(({mesh,pos:[n,e,u],yaw,scale})=>
+  placed({mesh,x:e/100,y:u/100,z:-n/100,ry:yaw,scale})).map(bounds)
 const obstacles = city.regions.filter(r=>!r.sky&&!r.group).flatMap(r=>r.parts)
-  .concat(city.solids).map(footprint).filter(Boolean)
+  .concat(city.solids,furniture.map(p=>[-100*p.z,100*p.x,100*p.y,100*p.d,100*p.w,100*p.h]))
+  .map(footprint).filter(Boolean)
 const actors = city.places.concat(city.rigs).map(({pos:[n,e]})=>[e/100,-n/100])
 
 function hits([x,z], [xx,zz], [cx,cz,rx,rz], radius) {
@@ -54,7 +59,7 @@ function distance([x,z], [xx,zz], [px,pz]) {
 test('Each walker stays on dry pavement, clear of signs, props, encounters and storefronts',()=>{
   assert.ok(walks.length>=24)
   for (const [i,[x,z,u,v,p,q,look,pace,wait]] of walks.entries()) {
-    assert.ok(look>=0 && look<8 && pace>0 && wait>=0)
+    assert.ok(look>=0 && look<12 && pace>0 && wait>=0)
     for(const [a,b] of [[[x,z],[u,v]],[[u,v],[p,q]]]) {
       const tag='route '+i+' '+a+' to '+b
       assert.ok(Math.hypot(a[0]-b[0],a[1]-b[1])>.6, tag)

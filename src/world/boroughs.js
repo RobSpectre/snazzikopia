@@ -1,3 +1,6 @@
+import { harbour } from './harbour.js'
+import { treeStand } from './shore.js'
+import { marquee } from '../marquee.js'
 import { iron, gold, snow, glow, frost, cream, pine, sides, solid, mint, lemon } from './kit.js'
 
 export function boroughs(kit) {
@@ -35,6 +38,8 @@ export function boroughs(kit) {
   liberty(kit)
   staten(kit)
   east(kit)
+  harbour(kit)
+  treeStand(kit)
 }
 
 function bridge({world,b,beam,light},x,z,length,vertical,style) {
@@ -105,29 +110,40 @@ function liberty({b,beam,tree,bench,light,stripe}) {
   }
   p(0,2.89,0,3.9,.36,3.9,'#e1be91')
   p(0,3.13,0,3.45,.2,3.45,snow)
-  for(let j=0;j<5;j++){
-    p(j*.05,3.8+j*.97,0,2.74-j*.27,1.15,2.09-j*.25,j%2?'#349380':'#44a688')
-    p(-.65+j*.17,3.84+j*.96,1.05-j*.115,.36,1.17,.25,'#6bc3a4',{rz:-.18})
+  // Copper drapery hangs in long folds from one hip to the pedestal.
+  const soft={shape:'soft'}
+  p(.08,5.5,0,2.1,4.9,1.6,'#2f8a78',soft)
+  for(let i=0;i<14;i++) {
+    const a=i*Math.PI/7+.1, u=Math.sin(a), v=Math.cos(a), deep=i%2?.92:1.04
+    beam(x+u*1.36*deep,3.12,z+v*1.12*deep,x+.12+u*.86,7.95-.5*u,z+v*.62,i%2?.62:.78,
+      ['#44a688','#349380','#4fb294'][i%3],soft)
   }
-  p(.15,8.27,0,2.46,1.1,1.32,mint)
-  p(.15,9.47,0,1.6,1.67,1.48,'#62c6a4')
-  for(const i of sides) p(.15+i*.35,9.4,.75,.2,.13,.09,pine)
-  p(.15,9.98,0,1.88,.45,1.72,pine)
-  p(.15,10.24,0,1.95,.17,1.76,mint)
+  beam(x-.72,5.6,z+1,x+.75,7.95,z+.8,.42,'#6bc3a4',soft)
+  p(.15,8.27,0,2.56,1.3,1.42,mint,soft)
+  p(.15,9.42,0,1.62,1.86,1.52,'#62c6a4',soft)
+  // Calm lids, a straight nose and the smallest smile in the harbor.
+  for(const i of sides) {
+    p(.15+i*.33,9.42,.74,.26,.12,.09,pine,{shape:'oval'})
+    p(.15+i*.33,9.53,.73,.36,.08,.12,mint,{shape:'soft',rz:-i*.12})
+  }
+  p(.15,9.27,.78,.17,.44,.24,mint,soft)
+  p(.15,8.95,.74,.4,.09,.09,pine,{shape:'oval'})
+  p(.15,9.98,0,1.92,.45,1.78,pine,soft)
+  p(.15,10.24,0,2,.2,1.82,mint,soft)
   for(let i=-3;i<=3;i++) {
     const a=i*.46
-    p(.15+Math.sin(a)*1.48,9.97+Math.cos(a)*1.48,0,.2,1,.22,mint,{rz:-a})
+    p(.15+Math.sin(a)*1.48,9.97+Math.cos(a)*1.48,0,1.1,.27,.27,mint,{rz:Math.PI/2-a,shape:'cone'})
     p(.15+.31*i*.74,10,.87,.12,.22,.09,lemon,glow)
   }
-  beam(x+1.14,8.39,z,x+1.24,7.47,z+.92,.72,mint)
+  beam(x+1.14,8.6,z,x+1.24,7.3,z+1.05,.78,mint,soft)
   p(1.28,8.12,1,1.07,1.84,.33,'#307c72',{rz:-.31})
-  beam(x-.93,8.34,z,x-2.3,9.75,z,.82,'#369f81')
-  p(-2.34,10.76,0,.62,2.66,.64,'#63c29e')
+  beam(x-.7,8.14,z,x-2.5,9.95,z,.98,'#369f81',soft)
+  p(-2.34,10.7,0,.72,3,.74,'#63c29e',soft)
   p(-2.34,12.05,0,.79,.88,.79,pine)
-  p(-2.34,12.54,0,1.53,.27,1.53,mint)
-  p(-2.34,12.89,0,1.14,.47,1.14,gold)
-  p(-2.34,13.53,0,.84,.87,.84,'#ffa533',glow)
-  p(-2.29,14.07,0,.45,.76,.48,lemon,{glow:true,rz:-.22})
+  p(-2.34,12.54,0,1.63,.3,1.63,mint,soft)
+  p(-2.34,12.89,0,1.2,.5,1.2,gold,soft)
+  p(-2.34,13.75,0,1.6,.8,.9,'#ffa533',{glow:true,shape:'lock',rz:Math.PI/2})
+  p(-2.29,13.75,.1,1.1,.45,.62,lemon,{glow:true,shape:'lock',rz:Math.PI/2-.22})
   light(x+2,7,z+3,'#4cfecd',9)
   bench(x,16.3,-1)
   tree(-51,16,3.5)
@@ -140,7 +156,7 @@ function staten({b,sign,stripe,tree,lamp,light,kiosk,garland,bench,cab,world}) {
   stripe(x,z,w,d,'#298176',.007)
   // Street art wall, amplifier stacks, two old guitars and a checkerboard trim.
   b(x,1.86,z-9.6,25.2,3.72,.71,ink,solid)
-  b(x,3.76,z-9.6,25.3,.13,.83,snow)
+  for(const i of sides) b(x+i*9.55,3.76,z-9.6,6.2,.13,.83,snow)
   b(x,4.26,z-9.57,12.7,1.86,.49,ink)
   b(x,4.26,z-9.29,12.56,1.73,.11,pink,glow)
   sign(x,4.26,z-9.22,12.23,1.43,'PUNK ROCK MINI GOLF',pink,ink)
@@ -171,6 +187,10 @@ function staten({b,sign,stripe,tree,lamp,light,kiosk,garland,bench,cab,world}) {
       b(x+i*13,.55,zz+.57,.83,.83,.05,purple,{rz:.785})
       b(x+i*13,.56,zz+.6,.43,.43,.05,iron,{rz:.785})
       b(x+i*13,1.08,zz+.56,.76,.06,.065,pink,glow)
+      // Snow on the amplifier, brass corners and all four knobs at eleven.
+      b(x+i*13,1.29,zz,1.18,.1,1.14,snow)
+      for(let k=0;k<4;k++) b(x+i*13-.3+k*.2,1.18,zz+.57,.1,.1,.07,gold,{shape:'oval'})
+      for(const s of sides) b(x+i*13+s*.53,.1,zz+.52,.14,.2,.12,gold)
     }
     for(let j=0;j<2;j++) {
       const zz=z+8-j*16
@@ -192,7 +212,7 @@ function staten({b,sign,stripe,tree,lamp,light,kiosk,garland,bench,cab,world}) {
   for(let i=0;i<4;i++) tree(-18-3*i,66+i%2,4+i%3)
 }
 
-function east({b,tree,lamp,kiosk,garland,stripe,bench,cab,sign,snowman,light}) {
+function east({world,b,prop,tree,lamp,kiosk,garland,stripe,bench,cab,sign,snowman,light}) {
   // Queens Plaza, a yard left clear for building and an elevated 7 train.
   for(let i=0;i<7;i++) {
     const t=i*8-32
@@ -200,22 +220,41 @@ function east({b,tree,lamp,kiosk,garland,stripe,bench,cab,sign,snowman,light}) {
     b(52,4.23,t,3.8,.59,.58,iron)
     for(const side of sides) b(52+side,3.69,t,.23,2,.32,iron,{rz:-side*.81})
   }
+  // A borough that says so. Nothing here is solid, and it faces the camera.
+  const welcome=(x,z,name,line,ink,board,lift=0)=>{
+    for(const s of sides) {
+      b(x+s*2.05,.95+lift/2,z-.09,.15,1.9+lift,.15,iron)
+      b(x+s*2.05,3.17+lift,z,.2,.2,.2,'#fff0b8',glow)
+    }
+    b(x,2.27+lift,z,4.5,1.56,.14,board)
+    b(x,3.09+lift,z,4.62,.12,.3,snow)
+    b(x,1.46+lift,z,4.56,.07,.2,gold)
+    sign(x,2.5+lift,z+.1,4.1,.86,name,ink,board)
+    sign(x,1.8+lift,z+.1,3.6,.34,line,cream,board)
+  }
   b(52,4.57,-7,3.84,.39,56,'#637f9e')
   for(const i of sides) {
     b(52+i*.77,4.88,-7,.15,.22,56,iron)
     b(52+i*1.84,4.47,-7,.09,.08,56,'#b394fe',glow)
   }
+  // The 7. It comes in, waits, and leaves, on the line that SnazMotion.cpp
+  // runs it along. The viaduct reaches from -35 to 21 and the three cars are
+  // 26.7 metres long, so neither end ever leaves the track.
+  const rides={group:'seven'}
+  world.groups.push({id:'seven',x:52,y:4.99,z:-4,axis:'path',speed:5,rails:true,
+    path:[[52,-4],[52,6],[52,-4],[52,-18]],waits:[5,6,5,6]})
   for(let i=0;i<3;i++) {
     const z=-13+i*9
-    b(52,6.18,z,3,2.35,8.7,'#a5b7ca')
-    b(52,7.42,z,3.02,.13,8.71,snow)
-    b(52,6.49,z,3.02,.99,8.75,iron)
-    b(52,5.83,z,3.04,.24,8.738,'#925acc')
+    b(52,6.18,z,3,2.35,8.7,'#a5b7ca',rides)
+    b(52,7.42,z,3.02,.13,8.71,snow,rides)
+    b(52,6.49,z,3.02,.99,8.75,iron,rides)
+    b(52,5.83,z,3.04,.24,8.738,'#925acc',rides)
     for(const j of sides) {
-      for(let k=-3;k<=3;k++) b(52+j*1.52,6.51,z+k*1.13,.05,.71,.91,k===0?iron:lemon,glow)
-      sign(52+j*1.54,6.51,z,.92,.86,'7',cream,'#9928dd',j*Math.PI/2)
-      b(52+j*.72,6.51,z+4.38,1,.77,.03,'#6798bf')
-      b(52+j*1.08,5.46,z+4.37,.29,.19,.06,lemon,glow)
+      for(let k=-3;k<=3;k++) b(52+j*1.52,6.51,z+k*1.13,.05,.71,.91,k===0?iron:lemon,{...glow,...rides})
+      for(const p of marquee({x:52+j*1.54,y:6.51,z,w:.92,h:.86,text:'7',color:cream,bg:'#9928dd',ry:j*Math.PI/2}))
+        b(p.x,p.y,p.z,p.w,p.h,p.d,p.color,{...rides,ry:p.ry,glow:!!p.glow})
+      b(52+j*.72,6.51,z+4.38,1,.77,.03,'#6798bf',rides)
+      b(52+j*1.08,5.46,z+4.37,.29,.19,.06,lemon,{...glow,...rides})
     }
   }
   stripe(60,-6,5.8,54,'#647698')
@@ -233,6 +272,9 @@ function east({b,tree,lamp,kiosk,garland,stripe,bench,cab,sign,snowman,light}) {
   lamp(64.2,-23,3.5,true)
   light(65,2.8,-18,'#ffaf6c',6)
   snowman(65,18,'#974284')
+  welcome(69,-9.9,'QUEENS','PLENTY OF ROOM','#ffd34d','#7b3f98',.65)
+  // Somebody with two cats was here before her.
+  prop('snow-cats',71.3,0,15.6,.5)
   // The Bronx. Keep the return turn clear on the south side of the market.
   kiosk(17,-88,'PASTELITOS','#cf4448')
   kiosk(21,-88,'ABUELA’S','#187b76')
@@ -244,4 +286,5 @@ function east({b,tree,lamp,kiosk,garland,stripe,bench,cab,sign,snowman,light}) {
   bench(25,-79,-1)
   for(let i=0;i<3;i++) tree(34+i*3,-87+i*.85,i+4)
   snowman(39,-81)
+  welcome(23,-89.25,'THE BRONX','BRING A COAT','#7ff0d0','#1f5f63',2.35)
 }

@@ -4,7 +4,18 @@
 #include "SnazCity.h"
 #include "SnazHUD.h"
 #include "SnazIntro.h"
+#include "SnazMesh.h"
 #include "SnazPawn.h"
+#include "SnazPets.h"
+#include "SnazShelf.h"
+#include "SnazStreetPeople.h"
+#include "SnazStreetPeopleRoutes.h"
+#include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
+#include "Components/PrimitiveComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformMisc.h"
 #include "HAL/PlatformTime.h"
@@ -14,6 +25,8 @@
 #include "Misc/DateTime.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
+#include "ProceduralMeshComponent.h"
+#include "UObject/UObjectIterator.h"
 #include "UnrealClient.h"
 
 void ASnazController::RestoreCaptureClock()
@@ -166,7 +179,7 @@ void ASnazController::TickCapture(float Dt)
         return Piece.Id==Id && Builder->PlaceAt(Piece);
     };
 
-    if (Capture.Scene==0)
+    if (Capture.Scene==0 && Capture.Directory.IsEmpty())
     {
         Capture.Directory=FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()/
             TEXT("SnazzikopiaGameplay")/FDateTime::UtcNow().ToString(TEXT("%Y%m%d-%H%M%S-%s")));
@@ -224,6 +237,9 @@ void ASnazController::TickCapture(float Dt)
     }
 
 #include "SnazStreetTour.inl"
+#include "SnazStudio.inl"
+#include "SnazDuelTour.inl"
+#include "SnazScreens.inl"
 
     // -SnazHouse records a separate ending reel. Leave the first movie's
     // frame numbers, event timings and screenshot labels untouched.
@@ -357,7 +373,8 @@ void ASnazController::TickCapture(float Dt)
         Shot(TEXT("snazziball"),2.6f);
         break;
     case 21:
-        Shot(TEXT("caught"),1.3f);
+        // The rocks, the click and the party.
+        Shot(TEXT("caught"),3.1f);
         break;
     case 22:
         Shot(TEXT("snazzidex-entry"),1.8f);

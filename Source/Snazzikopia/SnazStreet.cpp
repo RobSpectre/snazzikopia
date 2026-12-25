@@ -16,7 +16,7 @@ namespace SnazRoad
     namespace Cars = SnazStreetVehicles;
     using Mesh = TWeakObjectPtr<USceneComponent>;
 
-    static FVector World(Point P) { return FVector(-100.*P.South,100.*P.East,0.); }
+    static FVector World(SnazStreetMap::Point P) { return FVector(-100.*P.South,100.*P.East,0.); }
 
     static bool Blocked(const ASnazPawn& Pawn,FVector At,FVector Unit,FVector Size)
     {
@@ -28,7 +28,7 @@ namespace SnazRoad
 
     static void Remove(ASnazCity& City,Mesh& Part)
     {
-        if (Part.IsValid()) City.RemoveBlock(Part.Get());
+        Cars::Scrap(City,Part.Get());
         Part.Reset();
     }
 
@@ -47,17 +47,37 @@ namespace SnazRoad
         FVector At=FVector::ZeroVector, Unit=FVector::ForwardVector, Size=FVector::ZeroVector;
         Mesh Body;
         bool bVisible=false;
+        double Drawn=-1.; // where along the lane the body and tyres last were
         void Position(const Path& Track)
         {
             At=World(Track.At(Along));
             Unit=World(Track.Facing(Along))*.01;
         }
+        // Only a car in the picture has a body to move. Everything else on the
+        // road is a few numbers.
         void Show(ASnazCity& City,bool bShow)
         {
-            if (bShow && !Body.IsValid()) Body=City.Prop(Cars::Model(Kind,Paint,true),At);
-            if (bShow) Body->SetWorldLocationAndRotation(At,Unit.Rotation());
+            if (bShow && !Body.IsValid()) Body=Cars::Build(City,Kind,Paint,At,true);
+            if (bShow && (!bVisible || Drawn!=Along))
+            {
+                Body->SetWorldLocationAndRotation(At,Unit.Rotation());
+                // Lanes measure in metres and tyres in centimetres.
+                const FRotator Roll(-FMath::Fmod(FMath::RadiansToDegrees(100.*Along/Cars::Radius(Kind)),360.),0.,0.);
+                if (Lane!=INDEX_NONE)
+                    for (USceneComponent* Tyre : Body->GetAttachChildren()) Tyre->SetRelativeRotation(Roll);
+                Drawn=Along;
+            }
             if (Body.IsValid() && bVisible!=bShow) Body->SetVisibility(bShow,true);
             bVisible=bShow;
+        }
+        // Whether any of it could reach the edge of the frame.
+        bool Framed(const UCameraComponent& Camera) const
+        {
+            if (Camera.ProjectionMode!=ECameraProjectionMode::Orthographic) return true;
+            const double Half=Camera.OrthoWidth*.5, Margin=Size.X*.5+200.;
+            const FVector Offset=At-Camera.GetComponentLocation();
+            return FMath::Abs(FVector::DotProduct(Offset,Camera.GetRightVector()))<Half+Margin &&
+                FMath::Abs(FVector::DotProduct(Offset,Camera.GetUpVector()))<Half*.75+Margin;
         }
         double Distance(FVector Feet) const
         {
@@ -81,7 +101,7 @@ namespace SnazRoad
         TArray<Mark> Trail;
         Mesh Body[3],Lamp[3][2];
         bool Holding[3]={};
-        double Along=0.;
+        double Along=0., Roll[3]={};
         void Clear(ASnazCity& City)
         {
             for (auto& Pair:Lamp) for (auto& Light:Pair) Remove(City,Light);
@@ -186,20 +206,26 @@ namespace SnazRoad
                 Holding[I]=bVisible && bCircling;
                 if (bVisible && !Body[I].IsValid())
                 {
-                    Body[I]=City.Prop(Cars::Model(Cars::Police,0,true),At);
+                    Body[I]=Cars::Build(City,Cars::Police,0,At,true);
                     for (int32 J=0;J<2;++J)
                     {
                         TArray<FSnazPart> Lens;
-                        Lens.Emplace(FVector(8,J?31:-31,146),FVector(16,38,6),J?FColor(47,174,255):FColor(255,43,68),true);
+                        // A little larger than the glass in src/vehicles.js.
+                        Lens.Emplace(FVector(8,J?31:-31,136),FVector(22,44,17),J?FColor(47,174,255):FColor(255,43,68),true);
                         Lamp[I][J]=City.Prop(Lens,FVector::ZeroVector);
                         Lamp[I][J]->AttachToComponent(Body[I].Get(),FAttachmentTransformRules::SnapToTargetNotIncludingScale);
                     }
                 }
                 if (!Body[I].IsValid()) continue;
-                Body[I]->SetVisibility(bVisible);
+                // Only one lamp is lit, so waking both each frame would rebuild them.
+                if (Body[I]->IsVisible()!=bVisible) Body[I]->SetVisibility(bVisible,true);
                 for (int32 J=0;J<2;++J) Lamp[I][J]->SetVisibility(bVisible && ((int32(Wanted.Time*7.)+I)%2==J));
                 if (!bVisible) continue;
+                const double Rolled=FVector::DotProduct(At-Body[I]->GetComponentLocation(),Unit);
+                Roll[I]=FMath::Fmod(Roll[I]-FMath::RadiansToDegrees(Rolled/Cars::Radius(Cars::Police)),360.);
                 Body[I]->SetWorldLocationAndRotation(At,Unit.Rotation());
+                for (USceneComponent* Tyre : Body[I]->GetAttachChildren())
+                    if (Tyre!=Lamp[I][0] && Tyre!=Lamp[I][1]) Tyre->SetRelativeRotation(FRotator(Roll[I],0.,0.));
                 Avoid(People,At,Unit,Size);
             }
         }
@@ -236,7 +262,7 @@ void FSnazStreetState::Populate()
             Car.Lane=I;
             Car.Kind=(I==5 && J==1)?Bus:Types[(I*3+J)%std::size(Types)];
             Car.Paint=(I*5+J+5)%6;
-            Car.Size=Size(Car.Kind);
+            Car.Size=SnazStreetVehicles::Size(Car.Kind);
             Car.Cruise=4.3+(I%4)*.6;
             Car.Along=Tracks[I].Total()*(J+.27)/Counts[I];
             Car.Position(Tracks[I]);
@@ -247,7 +273,7 @@ void FSnazStreetState::Populate()
         auto& Car=Fleet.AddDefaulted_GetRef();
         Car.Kind=Fleet.Num()%2?Sedan:Hatch;
         Car.Paint=(Fleet.Num()+2)%6;
-        Car.Size=Size(Car.Kind);
+        Car.Size=SnazStreetVehicles::Size(Car.Kind);
         Car.At=SnazRoad::World(Stall.Spot);
         Car.Unit=FRotator(0,Stall.Yaw,0).Vector();
     }
@@ -270,8 +296,12 @@ void FSnazStreetState::Simulate(ASnazCity& City,ASnazPawn& Pawn,double Dt,bool b
             const auto& Track=Tracks[C.Lane];
             const double ToPlayer=FVector::DotProduct(C.Unit,Feet-C.At);
             const double Lateral=FMath::Abs(FVector::CrossProduct(C.Unit,Feet-C.At).Z);
-            bool bWait=!bAway && !Pawn.bFlying && !bTransit && Lateral<C.Size.Y*.5+(Pawn.bDriving?108.:45.) &&
-                ToPlayer>0. && ToPlayer<C.Size.X*.5+(Pawn.bDriving?260.:124.);
+            // Her pets sit an arm's length away, so the bumper comes to rest beyond them,
+            // however fast the car was. It is still close enough to steal.
+            const double Halt=Pawn.bDriving ? 260. : 126.+C.Cruise*C.Cruise*100./44.;
+            // Hidden traffic rolls on, so no queue is waiting at her heels when a talk ends.
+            bool bWait=!bAway && C.bVisible && !Pawn.bFlying && !bTransit && Lateral<C.Size.Y*.5+(Pawn.bDriving?108.:45.) &&
+                ToPlayer>0. && ToPlayer<C.Size.X*.5+Halt;
             if (!bAway && !bWait)
             {
                 for (const auto& Other:Fleet)
@@ -295,7 +325,7 @@ void FSnazStreetState::Simulate(ASnazCity& City,ASnazPawn& Pawn,double Dt,bool b
             C.Position(Track);
         }
         const double D=FVector::Dist2D(Feet,C.At);
-        bool bSee=bActive && !bAway && D<3300. && !Blocked(Pawn,C.At,C.Unit,C.Size);
+        bool bSee=bActive && !bAway && D<3300. && C.Framed(*Pawn.Camera) && !Blocked(Pawn,C.At,C.Unit,C.Size);
         if (bSee && (Pawn.bDriving || bTransit))
         {
             const double Gap=bTransit?112.:88.;
@@ -303,6 +333,8 @@ void FSnazStreetState::Simulate(ASnazCity& City,ASnazPawn& Pawn,double Dt,bool b
             if (C.Distance(Feet)<Gap || C.Distance(Feet+Front)<Gap || C.Distance(Feet-Front)<Gap) bSee=false;
         }
         if (bSee && D<740. && C.Covers(Feet+FVector(0,0,123),Sight)) bSee=false;
+        // Nothing drives into being on top of her or the pets.
+        if (bSee && !C.bVisible && C.Lane!=INDEX_NONE && !Pawn.bDriving && !bTransit && C.Distance(Feet)<190.) bSee=false;
         if (bSee && Pawn.bBuilding && Pawn.bCanPlace && C.Covers(Pawn.Target+FVector(0,0,50),Sight)) bSee=false;
         C.Show(City,bSee);
         if (!bSee) continue;
@@ -316,11 +348,10 @@ void FSnazStreet::Init(ASnazController* Controller)
     State=MakeShared<FSnazStreetState>();
     State->Populate();
     State->People.Init(Host->City,Host->Builder);
-    const auto Sign=SnazStreetVehicles::StopPole();
     for (int32 I=0;I<BusCount();++I)
     {
         const auto& Stop=SnazStreetMap::Stops[I];
-        State->Signs[I]=Host->City->Prop(Sign,SnazRoad::World(Stop.Pole));
+        State->Signs[I]=SnazStreetVehicles::BuildPole(*Host->City,SnazRoad::World(Stop.Pole));
         State->Signs[I]->SetWorldRotation(SnazRoad::World(Stop.Road-Stop.Pole).Rotation());
         State->Signs[I]->SetVisibility(false);
     }
@@ -382,11 +413,18 @@ void FSnazStreet::OpenBus()
     ExitCar(false);
     if (Host->Shop.IsDriving()) Host->Shop.Park();
     auto& Pawn=*Host->Builder;
+    bWasBuilding=Pawn.bBuilding;
     Pawn.SetBuilding(false);
     Host->bEraser=false;
+    // She only walks to the stop once she has picked another one.
     State->Origin=NearestStop();
-    Pawn.TeleportToSpot(BusPosition(State->Origin));
     Host->Screen=TEXT("Bus");
+}
+
+void FSnazStreet::CloseBus()
+{
+    if (bWasBuilding) Host->Builder->SetBuilding(true);
+    bWasBuilding=false;
 }
 
 void FSnazStreet::Ride(int32 Index)
@@ -419,7 +457,7 @@ void FSnazStreet::Ride(int32 Index)
     Pawn.TeleportToSpot(World(Route.At(0.)));
     Pawn.SetActorRotation(World(Route.Facing(0.)).Rotation());
     Pawn.bEnclosed=true;
-    State->Body=Host->City->Prop(Cars::Model(Cars::Bus,0,true),FVector::ZeroVector);
+    State->Body=Cars::Build(*Host->City,Cars::Bus,0,FVector::ZeroVector,true);
     State->Body->AttachToComponent(Pawn.GetRootComponent(),FAttachmentTransformRules::SnapToTargetNotIncludingScale);
     Host->Screen=TEXT("Play");
 }
@@ -466,6 +504,14 @@ int32 FSnazStreet::ReachableCar(bool bLimitRange) const
         Best=Dist;
     }
     return Result;
+}
+
+bool FSnazStreet::Occupied(FVector Feet) const
+{
+    if (!State || Feet.Z>60.) return false;
+    for (const auto& Car:State->Fleet)
+        if (Car.bVisible && FVector::DistSquared2D(Feet,Car.At)<FMath::Square(Car.Size.X) && Car.Distance(Feet)<16.) return true;
+    return false;
 }
 
 FVector FSnazStreet::NearestCar() const
@@ -534,16 +580,9 @@ void FSnazStreet::TakeCar(int32 Index)
     State->Wanted.Theft();
     Car.Show(City,false);
     Car.Respawn=12.;
-    State->Body=City.Prop(Cars::Model(Car.Kind,Car.Paint),FVector::ZeroVector);
+    State->Body=Cars::Build(City,Car.Kind,Car.Paint,FVector::ZeroVector);
     State->Body->AttachToComponent(Pawn.GetRootComponent(),FAttachmentTransformRules::SnapToTargetNotIncludingScale);
-    const auto Tire=Cars::Wheel(Car.Kind);
-    for (int32 I=0;I<4;++I)
-    {
-        State->Tires[I]=City.Prop(Tire,Cars::Axle(Car.Kind,I));
-        // Keep the small rolling meshes visible with their chassis.
-        State->Tires[I]->bUseAttachParentBound=true;
-        State->Tires[I]->AttachToComponent(State->Body.Get(),FAttachmentTransformRules::KeepRelativeTransform);
-    }
+    for (int32 I=0;I<4;++I) State->Tires[I]=Cars::BuildWheel(City,Car.Kind,I,*State->Body);
     Host->Notify(TEXT("Car stolen! Keep moving or ditch it to lose heat."));
 }
 
@@ -614,6 +653,8 @@ void FSnazStreet::Tick(float DeltaSeconds)
         State->Elapsed+=Dt;
         const double D=State->Route.Total()*BusProgress();
         Pawn.SetActorLocationAndRotation(World(State->Route.At(D)),World(State->Route.Facing(D)).Rotation());
+        const FRotator Turned(-FMath::Fmod(FMath::RadiansToDegrees(100.*D/Cars::Radius(Cars::Bus)),360.),0.,0.);
+        for (USceneComponent* Tyre : State->Body->GetAttachChildren()) Tyre->SetRelativeRotation(Turned);
         if (State->Elapsed>=State->Duration) ExitBus(true);
         else Avoid(State->People,Pawn.GetActorLocation(),Pawn.GetActorForwardVector(),Cars::Size(Cars::Bus));
     }

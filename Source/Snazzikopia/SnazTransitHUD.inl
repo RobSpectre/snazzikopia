@@ -43,7 +43,16 @@ void FSnazOverlay::BusPanel()
         }
     }
     for (int32 I=0;I<39;++I) Rect(X+25+I*25,Y+520,14,2,Berry);
-    if (Game.Toast.IsEmpty()) Type(TEXT("One seat for Snazzica. Four tiny stowaways ride free."),X+34,Y+548,21,Ink,939);
+    if (Game.Toast.IsEmpty())
+    {
+        Type(TEXT("One seat for Snazzica. Four tiny stowaways ride free."),X+34,Y+548,21,Ink,750);
+        // No peeking at friends she has yet to meet.
+        for (int32 I=0;I<4;++I)
+        {
+            const bool bMet=I<2 ? Game.DateStep>0 : Game.Visited.Contains(I==2 ? TEXT("coney") : TEXT("golf"));
+            Sticker(SnazSticker::Fleur+I,X+816+48*I,Y+550,48,bMet ? FLinearColor::White : Dye(94,58,98));
+        }
+    }
     else Type(Game.Toast,X+34,Y+548,21,Berry,939);
 }
 

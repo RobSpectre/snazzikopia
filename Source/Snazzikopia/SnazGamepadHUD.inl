@@ -4,6 +4,7 @@ void FSnazOverlay::PadHelp()
     using namespace SnazPrint;
     const float X=Width*.5f-578.f, Y=Height*.5f-327.f;
     PaperPanel(TEXT("Xbox controls"),X,Y,1156.f,654.f);
+    HelpTabs(X+426.f,Y);
 
     struct FBinding { const TCHAR* Key; const TCHAR* Effect; };
     static const FBinding Date[]={
@@ -20,8 +21,8 @@ void FSnazOverlay::PadHelp()
         {TEXT("D-pad down"),TEXT("Play the encore at a show")}
     };
     static const FBinding Playbook[]={
-        {TEXT("Right stick"),TEXT("Aim a piece / Press to recenter")},
-        {TEXT("RT  /  LT"),TEXT("Place / Erase")},
+        {TEXT("Right stick"),TEXT("Aim a piece / Press to copy one")},
+        {TEXT("RT  /  LT"),TEXT("Place / Erase. Hold to draw")},
         {TEXT("D-pad up"),TEXT("Rotate a piece")},
         {TEXT("D-pad left / right"),TEXT("Undo / Redo")},
         {TEXT("D-pad down"),TEXT("Save your work")},
@@ -43,8 +44,12 @@ void FSnazOverlay::PadHelp()
             Type(Rows[I].Effect,U+190.f,V,21.f,Ink,341.f);
         }
     };
-    Column(X+32.f,TEXT("Exploring New York"),Date);
-    Column(X+599.f,TEXT("Building and playing"),Playbook);
+    if (HUD.HelpPage) HelpPets(X+102.f,Y+104.f);
+    else
+    {
+        Column(X+32.f,TEXT("Exploring New York"),Date);
+        Column(X+599.f,TEXT("Building and playing"),Playbook);
+    }
     for (int32 I=0;I<30;++I) Rect(X+32.f+I*37.f,Y+521.f,20.f,2.f,Berry);
     const bool Replay=Game.DateTotal>0 && Game.DateStep>=Game.DateTotal && !Game.bActivity;
     if (Replay && HUD.bConfirmReplay)
@@ -59,6 +64,11 @@ void FSnazOverlay::PadHelp()
     {
         Button(X+32.f,Y+558.f,166.f,56.f,TEXT("Replay date"),TEXT("AskReplay"),0,false,22.f);
         Copy(TEXT("Start over and keep your builds and stamps."),X+218.f,Y+542.f,307.f,88.f,20.f,Ink);
+    }
+    else if (HUD.HelpPage)
+    {
+        Type(TEXT("Your friends find you wherever you go."),X+32.f,Y+567.f,22.f,Ink,556.f);
+        Type(TEXT("You can win without calling anyone."),X+32.f,Y+601.f,22.f,Ink,556.f);
     }
     else
     {

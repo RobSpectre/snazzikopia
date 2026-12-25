@@ -1,6 +1,7 @@
 import { cream, iron, glow, gold, snow, frost, cherry, lemon, plum, solid, mint, pine, sides, lights } from './kit.js'
 import { keepsakes } from './keepsakes.js'
 import { concert } from './venues.js'
+import { rooftop, pane } from './rooftops.js'
 
 export function manhattan(kit) {
   const { world, b, stripe, sign, cab, lamp, tree, snowman, bench, kiosk, garland, light }=kit
@@ -30,6 +31,8 @@ export function manhattan(kit) {
 
   home(kit)
   brandy(kit)
+  // The table he booked, out where the light from the bottles reaches it.
+  kit.prop('table-two',-8.6,0,-3.7)
   for(const p of world.places) if(p.stage) concert(kit,p)
 
   // Classic skyline silhouettes frame the low buildings of the square.
@@ -38,21 +41,18 @@ export function manhattan(kit) {
   skyline(kit,-27,-59,10.5,29,'empire')
   skyline(kit,-17,-65,6,15,'brick')
   skyline(kit,-19.35,-57,4.1,12,'glass')
-  skyline(kit,17,-43.85,7,17,'glass')
+  skyline(kit,17,-43.85,7,17,'glass',{bays:[[-1.7,2.8],[1.7,2.8]],lo:.34,hi:2.5,deep:.95,wall:'#a3667a',stripe:'#8a4a63',floor:'#c68863'})
+  mittens(kit,17,-40.35)
   skyline(kit,9,-44.7,7.5,9,'brick')
-  skyline(kit,31,0,5.8,12,'brick')
-  shops(kit,8,-8,7.4,6.45,'BEETLE HOUSE','#523063','#9bffa9')
-  shops(kit,26,-17.7,6,5.7,'NIGHT OWL','#384065','#ff83b9')
-  shops(kit,14.85,4,7.8,5.9,'BEAUTY & ESSEX','#215358','#ffe39a')
+  skyline(kit,31,0,5.8,12,'brick',{bays:[[-1.62,2.2],[1.62,2.2]],lo:.44,hi:2.5,deep:1.1,wall:'#d9a05a',stripe:'#c98a48',floor:'#c68863'})
+  deli(kit,31,2.9)
+  roofs(kit)
+  shops(kit,8,-8,7.4,6.45,'BEETLE HOUSE','#523063','#9bffa9',['#8a4a63','#6d3557'],['window-beetle','window-pumpkins'])
+  shops(kit,26,-17.7,6,5.7,'NIGHT OWL','#384065','#ff83b9',['#a55a3c','#8a4434'],['window-moon','window-owl'])
+  shops(kit,14.85,4,7.8,5.9,'BEAUTY & ESSEX','#215358','#ffe39a',['#a8643a','#8c4c34'],['window-cake','window-essex'])
   // A newsstand and station globes mark the Tribeca subway entrance.
   kiosk(-21,7,'NEWS','#344579')
-  b(-10.7,.52,9.5,4.54,1.04,1.15,iron,solid)
-  sign(-10.7,.57,10.1,4.4,.77,'Subway   1  2  3',cream,iron)
-  for(const i of sides) {
-    b(-10.7+i*2.21,1.1,9.9,.12,2.2,.12,iron)
-    b(-10.7+i*2.21,2.3,9.9,.39,.38,.39,'#5dffae',glow)
-    b(-10.7+i*2.21,2.47,9.9,.37,.11,.37,snow)
-  }
+  subway(kit)
   for(const [x,z] of [[-32,-15],[28,-8],[22,-31],[-16,-50],[-32,-51],[-20,10],[23,6],[12,10],[-20,-31],[4,-32],[31,16],[-32,17],[-13,17],[14,19]]) tree(x,z,3.6+Math.abs(x%3)*.72)
   for(const [x,z] of [[-17,-6.5],[0,-8],[-17,-22],[2,-21],[4,-39],[-23,17],[14.5,16.85],[-10,16.85]]) lamp(x,z,3.65,true)
   for(const x of [-26,-9,13]) bench(x,-31.5,-1)
@@ -65,6 +65,60 @@ export function manhattan(kit) {
   light(-16,2.54,17,'#ffb866',6)
 
   park(kit)
+}
+
+// Stairs that look as if they go somewhere. The ground is solid at y 0, so
+// the flight drops only a hand's breadth and each step is a little shorter
+// and darker than the last, until the light from the platform reaches it.
+// The south side stays a thin railing: the camera looks in over it.
+function subway({b,sign,prop}) {
+  const x=-10.7, z=9.5, stone='#879aba', low={batch:'subway-steps',whole:true}
+  const p=(u,y,v,l,t,r,c,more)=>b(x+u,y,z+v,l,t,r,c,{...low,...more})
+  b(x,.52,z,4.54,1.04,1.15,iron,{solid:true,hidden:true})
+  p(0,.15,.52,4.54,.3,.1,stone)
+  p(0,.52,-.52,4.54,1.04,.1,iron)
+  p(-2.22,.52,0,.1,1.04,1.0,iron)
+  // White tiles, a mosaic band and lamplight coming up around the corner.
+  p(0,.6,-.46,4.34,.68,.03,'#f4ecd8',{finish:'none'})
+  p(0,.86,-.44,4.34,.1,.02,'#2f8f86',{finish:'none'})
+  for(let i=-6;i<=6;i++) p(i*.33,.6,-.443,.02,.68,.01,'#c9bcae',{finish:'none'})
+  for(const y of [.4,.62]) p(0,y,-.443,4.34,.02,.01,'#c9bcae',{finish:'none'})
+  for(const [u,w,c] of [[-1.98,.4,'#ffb45e'],[-1.55,.46,'#c27c4a'],[-1.09,.46,'#7d5547']]) p(u,.5,-.435,w,.6,.02,c,{glow:true,finish:'none'})
+  p(-2.15,.47,0,.05,.8,.92,'#ffb45e',{glow:true,finish:'none'})
+  p(-2.13,.9,0,.09,.14,.96,iron)
+  let u=2.24
+  for(const [k,c] of ['#e6dcc8','#c6bcb4','#9d97a2','#726f88','#4e4c6a','#383654','#8a5a48','#d9914f','#ffb45e'].entries()) {
+    const l=.72*.93**k*(k?.9:1), top=.29-.03*k
+    p(u-l/2,top/2,0,l,top,.92,c,k>6?{glow:true,finish:'none'}:{finish:'none'})
+    if(k<7)p(u-.03,top+.006,0,.06,.02,.92,'#ffcf5a',{finish:'none'})
+    u-=l
+  }
+  // Railings, with snow on whatever is wide enough to hold it.
+  for(let i=0;i<=9;i++) p(-2.2+i*4.4/9,.64,.52,.045,.72,.045,iron)
+  p(0,.66,.52,4.5,.04,.04,iron)
+  p(0,1.0,.52,4.54,.06,.07,iron)
+  p(0,1.07,-.52,4.6,.08,.18,snow)
+  p(-2.22,1.07,0,.18,.08,1.1,snow)
+  // Globes, posts and sign leave together when she stands behind them.
+  const frame={batch:'subway',whole:false}
+  for(const i of sides) {
+    p(i*2.21,1.1,.4,.12,2.2,.12,iron,frame)
+    p(i*2.21,2.3,.4,.39,.38,.39,'#5dffae',{...glow,...frame})
+    p(i*2.21,2.47,.4,.37,.11,.37,snow,frame)
+  }
+  p(0,2.09,.4,4.34,.07,.07,iron,frame)
+  sign(x,1.75,z+.42,4.1,.62,'Subway   1  2  3',cream,iron)
+  prop('pizza-rat',x-.72,.135,z+.1,-Math.PI/2+.3)
+}
+
+// What the neighbours get up to when they think nobody looks up. The parts of
+// the roofs without a skylight, clear of chimneys and marquees.
+function roofs({prop}) {
+  prop('roof-loft',17.2,5.98,-9.95)
+  prop('roof-cat',-28.75,5.98,-9.95)
+  prop('roof-grill',10.3,5.98,-25.85)
+  prop('roof-sleigh',-11.7,7,-26.05)
+  prop('roof-dish',-28.8,5.98,-44.1)
 }
 
 // The player and four companions start in a clear nine-metre courtyard.
@@ -121,17 +175,13 @@ function home({ b, gift, tree, light, stripe, lamp, kiosk, garland, bench, snowm
   light(7,2.8,3,'#9ce5ff',5)
 }
 
-// The North Moore footprints end at the stoop. Carry them across the snowy
-// flagstones to a woven heart in the carpet, facing the arriving player.
+// The North Moore footprints cross the snowy flagstones (SnazTracks.h) to a
+// woven heart in the carpet, facing the arriving player.
 function libraryEntrance({ b, stripe }, x, z) {
   for(let i=-5;i<=5;i++) for(let j=0;j<2;j++) {
     const u=x+i, v=z+6.72+j*.94
     stripe(u,v,.975,.91,(i+j)%2?'#9daec8':'#afbed6',.007)
     if(Math.abs(i)>1) stripe(u+.09*(i%3),v+.22,.58,.18,snow,.011)
-  }
-  for(let j=0;j<7;j++) {
-    const side=j%2?1:-1
-    b(x+side*.13,-.005,z+9.06-j*.4,.14,.044,.24,'#8495b3',{ry:-side*.15})
   }
   const wine='#99243b'
   stripe(x,z+4.44,2.66,3.54,plum,.013)
@@ -254,21 +304,73 @@ function brandy({b,sign,stripe,wreath,lamp,light,pick,garland}) {
   lamp(-5,-5,3.3)
 }
 
-function shops({b,sign,garland,light,pick},x,z,w,h,label,tint,neon) {
+// A window you can look into. The building keeps its solid hull, unseen, and
+// is drawn in pieces around rooms a metre deep. Everything here says inside,
+// so none of it is left behind when the building steps aside.
+const shell={solid:true,hidden:true,shell:true}, inside={inside:true}
+function hollow(b,x,z,w,h,d,tint,bays,{lo=.42,hi=2.66,deep=1,wall,stripe,floor='#c68863',finish}={}) {
+  const p=(u,y,v,l,t,r,c,more)=>b(x+u,y,z+v,l,t,r,c,{...inside,...more}), skin=finish?{finish}:undefined
+  b(x,h/2,z-d/2,w,h,d,tint,shell)
+  p(0,h/2,-(d+deep)/2,w,h,d-deep,tint,skin)
+  p(0,(h+hi)/2,-deep/2,w,h-hi,deep,tint,skin)
+  p(0,lo/2,-deep/2,w,lo,deep,tint,skin)
+  let from=-w/2
+  for(const [u,l] of [...bays,[w/2,0]]) {
+    const to=u-l/2
+    if(to-from>.02)p((from+to)/2,(lo+hi)/2,-deep/2,to-from,hi-lo,deep,tint,skin)
+    from=u+l/2
+  }
+  for(const [u,l] of bays) {
+    // Papered walls, a boarded floor and a lamp along the ceiling.
+    p(u,(lo+hi)/2,.03-deep,l,hi-lo,.04,wall,glow)
+    for(let k=0;k<Math.round(l/.3);k++)p(u-l/2+.15+k*l/Math.round(l/.3),(lo+hi)/2,.055-deep,.1,hi-lo,.02,stripe,glow)
+    for(const i of sides)p(u+i*(l/2-.015),(lo+hi)/2,-deep/2,.03,hi-lo,deep-.02,wall)
+    p(u,lo+.02,.02-deep/2,l,.04,deep,floor)
+    p(u,hi-.05,-deep*.45,l-.24,.06,.24,'#ffc676',{glow:true,finish:'none'})
+  }
+}
+
+function shops({b,sign,garland,light,pick,wreath,prop},x,z,w,h,label,tint,neon,[wall,stripe],goods) {
   const p=(u,y,v,...args)=>b(x+u,y,z+v,...args)
-  p(0,h/2,-1.73,w,h,3.46,tint,solid)
+  // Little brackets hold up the eaves, and there is a wreath on every door.
+  for(let i=0;i<=Math.floor(w/.5);i++) {
+    const u=(i-Math.floor(w/.5)/2)*.5
+    p(u,h-.5,.08,.17,.26,.2,cream)
+  }
+  for(const i of sides) for(let k=0;k<7;k++) p(i*(w/2+.08),h-.5,-.3-k*.48,.2,.26,.17,cream)
+  rooftop({b},x,h+.1,z-1.73,w,3.4,'#8e4a45',iron,label!=='BEETLE HOUSE')
+  if(label==='BEETLE HOUSE') {
+    // The attic has a crooked gable of its own.
+    p(.9,h+.62,-1.5,1.7,1.24,1.5,tint,{finish:'boards'})
+    p(.9,h+.66,-.73,.8,.78,.06,'#ffae60',pane)
+    for(const i of sides) p(.9+i*.52,h+1.5,-1.45,1.42,.17,1.86,snow,{rz:-i*.72})
+    p(.9,h+1.3,-1.45,.82,.6,1.42,tint)
+    p(.9,h+1.36,-.71,.26,.26,.07,'#9bffa9',glow)
+  }
+  wreath(x,1.86,z+.45,.62)
+  const side=w/4+.31, bay=w/2-1.28, lo=.42, hi=2.66
+  hollow(b,x,z,w,h,3.46,tint,sides.map(i=>[i*side,bay]),{lo,hi,wall,stripe})
   p(0,h-.23,-1.73,w+.4,.31,3.79,iron)
   p(0,h+.02,-1.73,w+.46,.21,3.87,snow)
-  p(0,2,-.02,w-.36,3.86,.2,iron)
+  p(0,(hi+3.93)/2,-.02,w-.36,3.93-hi,.2,iron)
+  p(0,(lo+.07)/2,-.02,w-.36,lo-.07,.2,iron,inside)
+  p(0,(lo+hi)/2,-.02,2*side-bay,hi-lo,.2,iron)
+  for(const i of sides) p(i*(side+bay/2+(w/2-.18-side-bay/2)/2),(lo+hi)/2,-.02,w/2-.18-side-bay/2,hi-lo,.2,iron)
   for(const i of sides) {
-    const side=w/4+.31
-    p(side*i,1.54,.15,w/2-1.28,2.25,.21,'#ffc676',glow)
-    p(side*i,1.54,.27,.07,2.28,.08,plum)
-    p(side*i,2,.26,w/2-1.21,.11,.12,plum)
-    p(side*i,.41,.29,w/2-1.24,.18,.3,cream)
-    for(let k=0;k<4;k++) {
-      p(side*i+(k-1.5)*.37,.71,.28,.34,.46,.16,pick([tint,plum,lemon,cherry]))
+    // One big pane, with small lit ones over the transom.
+    for(const j of sides) p(side*i+j*bay/2,1.54,.1,.09,2.32,.12,plum)
+    p(side*i,2.65,.1,bay+.09,.1,.12,plum)
+    p(side*i,2.05,.1,bay,.09,.12,plum)
+    for(let k=0;k<3;k++) {
+      p(side*i+(k-1)*bay/3,2.35,.07,bay/3-.05,.52,.04,'#ffc676',{glow:true,finish:'none'})
+      if(k)p(side*i+(k-1.5)*bay/3,2.35,.1,.06,.54,.1,plum)
     }
+    p(side*i,.41,.23,bay+.04,.18,.36,cream,inside)
+    // The old window dressing drew four colours. The rest of the city still
+    // counts on that, so they are drawn and put back.
+    for(let k=0;k<4;k++) pick([tint,plum,lemon,cherry])
+    // The Night Owl has the narrowest bays, and the moon sleeps wide.
+    prop(goods[i<0?0:1],x+side*i,lo+.03,z-.42,0,goods[i<0?0:1]==='window-moon'?.82:1)
     for(let k=0;k<2;k++) {
       p(i*(w/2+.02),1.7,-.9-k*1.61,.14,2.06,1.14,iron)
       p(i*(w/2+.09),1.7,-.91-k*1.61,.07,1.69,.83,lemon,glow)
@@ -292,14 +394,53 @@ function shops({b,sign,garland,light,pick},x,z,w,h,label,tint,neon) {
   light(x,2.8,z+1.63,neon,5.55)
 }
 
-function skyline({b,pick,rand},x,z,w,h,style) {
+// MITTENS & SONS. Walkers pass at z -39.5, so nothing leans out over them.
+function mittens({b,sign,prop},x,z) {
+  const p=(u,y,v,...args)=>b(x+u,y,z+v,...args), plum='#5b2446'
+  p(0,2.66,.05,6.9,.28,.14,plum)
+  p(0,.24,.06,6.9,.16,.16,plum,{inside:true})
+  for(const u of [-3.28,0,3.28]) {
+    p(u,1.42,.05,.3,2.2,.14,plum)
+    p(u,1.42,.13,.16,1.9,.04,gold)
+  }
+  for(let i=-10;i<=10;i++) p(i*.32,2.5,.13,.13,.13,.1,lemon,glow)
+  sign(x,2.98,z+.16,5.7,.5,'MITTENS & SONS',lemon,plum)
+  prop('window-train',x-1.7,.37,z-.5)
+  prop('window-mice',x+1.7,.37,z-.52)
+}
+
+// CARMEN'S DELI, under her own fire escape, which is where the sign hangs.
+function deli({b,sign,prop},x,z) {
+  const p=(u,y,v,...args)=>b(x+u,y,z+v,...args), green='#1d5a4f', wine='#a83a48'
+  // A step, a green door with a lit pane, and a scalloped blind over each bay.
+  p(0,.1,.2,1.0,.2,.5,'#879aba',{inside:true})
+  p(0,1.3,.04,.96,2.24,.1,green)
+  p(0,1.62,.1,.62,1.2,.05,'#ffc472',{glow:true,finish:'none'})
+  p(0,1.62,.13,.05,1.2,.04,green)
+  p(-.34,1.05,.12,.08,.08,.08,gold)
+  for(const i of sides) {
+    const u=i*1.62
+    for(const j of sides) p(u+j*1.13,1.47,.05,.1,2.12,.14,green)
+    p(u,.37,.1,2.36,.16,.26,cream,{inside:true})
+    p(u,2.53,.06,2.36,.12,.16,green)
+    for(let k=0;k<8;k++) p(u+(k-3.5)*.275,2.36,.1,.275,.24,.1,k%2?cream:wine)
+  }
+  sign(x,2.98,z+1.09,3.3,.5,'CARMEN\u2019S DELI',lemon,green)
+  sign(x+1.95,.82,z-.12,.86,.22,'BACK SOON',iron,cream)
+  prop('window-jars',x-1.62,.47,z-.5)
+  prop('window-counter',x+1.56,.47,z-.62,0,.92)
+}
+
+function skyline({b,pick,rand,garland},x,z,w,h,style,shop) {
   const stone=style==='empire', brick=style==='brick', wtc=style==='wtc'
   const base=stone?'#ad8a7e':brick?'#945457':'#406a94'
   const trim=stone?'#e6bf92':brick?'#663544':'#72a7c4'
   const dark=brick?'#502c3d':'#23395d'
   const p=(u,y,v,...args)=>b(x+u,y,z+v,...args)
   const n=Math.floor(h/2.48), m=Math.max(2,Math.floor(w/1.58))
-  p(0,h/2,0,w,h,w,base,solid)
+  // A shop on the ground floor takes the place of the front windows there.
+  if(shop) hollow(b,x,z+w/2,w,h,w,base,shop.bays,shop)
+  else p(0,h/2,0,w,h,w,base,solid)
   for(const i of sides) {
     for(let j=0;j<n;j++) {
       const y=(j+.5)*h/n
@@ -308,20 +449,40 @@ function skyline({b,pick,rand},x,z,w,h,style) {
         for(const off of [true,false]) {
           const lit=rand()>.42, tone=lit?pick(brick||stone?[lemon,'#ffae60','#ffda95']:['#738fff','#87e7ff',lemon]):dark
           const width=w/m*(brick?.55:.74)
+          if(shop&&off&&i>0&&!j)continue
           p(off?u:i*(w/2+.01),y,off?i*(w/2+.01):u,off?width:.065,h/n*.65,off?.065:width,tone,lit?glow:undefined)
         }
       }
     }
     for(let k=0;k<=m;k++) {
       const u=k*w/m-w/2
-      p(u,h/2,i*w/2,.125,h-.07,.145,trim)
+      const up=shop&&i>0&&k>0&&k<m?h/n:0
+      p(u,(h+up)/2,i*w/2,.125,h-.07-up,.145,trim)
       p(i*w/2,h/2,u,.145,h-.07,.125,trim)
     }
   }
-  for(let j=0;j<n;j++) p(0,j*h/n+.1,0,w+.14,.21,w+.14,trim)
+  // The lowest course is all that stays when the tower steps aside for the
+  // camera, so it is paved like the square in front of it.
+  for(let j=0;j<n;j++) p(0,j*h/n+.1,0,w+.14,.21,w+.14,j?trim:wtc?'#c6b6b4':'#9daec8')
   p(0,h-.18,0,w+.38,.38,w+.38,trim)
   p(0,h+.08,0,w+.41,.16,w+.41,snow)
   if(brick) {
+    // Stone lintels, snow on the sills and brackets under the cornice.
+    const across=w/m, up=h/n
+    for(const i of sides) for(const off of [true,false]) {
+      const q=(u,y,out,l,t,r,...args)=>off?p(u,y,i*(w/2+out),l,t,r,...args):p(i*(w/2+out),y,u,r,t,l,...args)
+      for(let j=0;j<n;j++) for(let k=0;k<m;k++) {
+        const u=(k+.5)*across-w/2, y=(j+.5)*up
+        if(shop&&off&&i>0&&!j)continue
+        q(u,y+up*.325+.08,.05,across*.55+.24,.2,.14,'#d9b195')
+        q(u,y-up*.325-.05,.09,across*.55+.24,.1,.2,'#d9b195')
+        q(u,y-up*.325+.03,.1,across*.55+.16,.07,.2,snow)
+      }
+      for(let k=0;k<Math.floor(w/.55);k++) q((k-Math.floor(w/.55)/2+.5)*.55,h-.5,.09,.2,.3,.2,'#d9b195')
+    }
+    // Neighbors on two floors have tied a garland to the fire escape.
+    for(let j=1;j<Math.min(n,3);j++) garland(x-1.45,j*up+.86,z+w/2+1.04,x+1.45,j*up+.86,z+w/2+1.04,.3,9)
+    rooftop({b},x-w*.12,h+.12,z+w*.24,w*.62,w*.42,base,trim,false)
     // Tenement fire escape and rooftop water tank.
     for(let j=1;j<n;j++) {
       const y=j*h/n
@@ -349,12 +510,45 @@ function skyline({b,pick,rand},x,z,w,h,style) {
   }
 }
 
-function park({stripe,tree,lamp,light,bench,garland,snowman,b}) {
+// The skating rink. SnazRink.cpp puts the skaters on it and lets Snazzica
+// glide. It cannot be any wider: the brick tower and Second Avenue are next.
+function rink({world,b,prop}) {
+  const x=-7, z=-63, wide=6.5, deep=4, ice='#91cadf', mark='#c1ecfb'
+  world.rink={center:[x,z],half:[wide,deep],skaters:[{mesh:'prop/ice-machine',ring:.8,speed:.8},
+    {mesh:'prop/skater-hen',ring:.57,speed:1.5},{mesh:'prop/skater-mole',ring:.37,speed:.7},{mesh:'prop/skater-moose',ring:.16,speed:.55}]}
+  // One flat lens of ice. The snow around it hides its corners.
+  b(x,.004,z,2*wide+.1,.022,2*deep+.1,ice,{shape:'oval',finish:'gloss'})
+  const line=(u,v,p,q,w=.035)=>b(x+(u+p)/2,.0125,z+(v+q)/2,Math.hypot(p-u,q-v)+.02,.009,w,mark,{ry:Math.atan2(v-q,p-u)})
+  // Loops that somebody was proud of, and one long slide that nobody was.
+  for(const [ring,from,to,n] of [[.7,.2,1.5,7],[.52,2.1,3.7,7],[.9,3.6,4.5,5],[.44,4.6,5.9,6],[.8,5.2,6.1,5],[.25,.6,2.7,6]]) {
+    const at=k=>{const a=from+(to-from)*k/n, r=ring+.018*Math.sin(3*a); return [r*wide*Math.cos(a),r*deep*Math.sin(a)]}
+    for(let k=0;k<n;k++) line(...at(k),...at(k+1))
+  }
+  line(-4.3,1.1,-1.6,2.3,.05); line(-1.6,2.3,-1.35,2.6,.11)
+  // A snowflake in the middle, cut by the moose, who does it every night.
+  for(let i=0;i<6;i++) {
+    const a=i*Math.PI/3, c=Math.cos(a), s=Math.sin(a)
+    line(0,0,.8*c,.8*s,.05)
+    for(const t of [-.55,.55]) line(.45*c,.45*s,.45*c+.24*Math.cos(a+t),.45*s+.24*Math.sin(a+t),.04)
+  }
+  // Swept snow all the way round, with a gate between the two benches.
+  let a=Math.PI/2+.235
+  while(a<2.5*Math.PI-.3) {
+    const pace=t=>Math.hypot(wide*Math.sin(t),deep*Math.cos(t))
+    // Short lumps take the tight ends and long ones the sides.
+    const long=Math.abs(Math.cos(a+.15))<.72, half=long?1.1:.52
+    const mid=a+half/pace(a+half/pace(a)), k=1.012
+    if(mid+half/pace(mid)>2.5*Math.PI-.21) break
+    prop(long?'bank':'bank-end',x+k*wide*Math.cos(mid),0,z+k*deep*Math.sin(mid),
+      Math.atan2(-deep*Math.cos(mid),-wide*Math.sin(mid))+(long?0:Math.PI*(Math.round(mid*7)%2)),.93+.07*Math.sin(mid*9))
+    a=mid+half/pace(mid)
+  }
+}
+
+function park(kit) {
+  const {stripe,tree,lamp,light,bench,garland,snowman,b}=kit
   stripe(-1,-60,30,22,snow)
-  // A glassy skating pond with islands of snowy grass and ice scratches.
-  stripe(-7,-63,13,8,'#91cadf',.007)
-  stripe(-7,-63,15,6,'#91cadf',.008)
-  for(let i=0;i<12;i++) stripe(-12+i,-61-(i*3.2)%4,1+i%3*.53,.085,'#c1ecfb',.011)
+  rink(kit)
   for(const [x,z,h] of [[-17,-69,4],[-13,-69,5],[-4,-68,4],[7,-69,7],[10,-68,6],[12,-66,3],[12,-53,4],[2,-68,3],[-16,-62,3],[-12,-56,4],[-1,-58,3],[12,-57,4],[24,-61,4],[33,-64,5],[23,-70,6],[33,-69,4]]) tree(x,z,h)
   for(const x of [-10,-5]) bench(x,-58)
   snowman(1,-66)

@@ -21,11 +21,11 @@ class BundleTests(unittest.TestCase):
             "Resources/Mac/Assets.xcassets/AppIcon.appiconset/Snazzikopia-32x32.png",
             "tools/voice.sh", "tools/bake.mjs", "tests/test_bundle.py", "tests/state.cpp",
             "Notes/Score.json", "Previews/park.mp4", "Previews/map.svg", "Previews/title.png",
-            "Content/Voice/jim.wav", *(f"Content/Audio/take{i}.wav" for i in range(47)),
+            "Content/Voice/jim.wav", *(f"Content/Audio/take{i}.wav" for i in range(bundle.WAVES - 1)),
         }
         for name in self.expected:
             self.add(name)
-        audio = ["voice_jim"] + [f"take{i}" for i in range(47)]
+        audio = ["voice_jim"] + [f"take{i}" for i in range(bundle.WAVES - 1)]
         (self.root / bundle.CITY).write_text(json.dumps({"audio": audio}))
 
     def add(self, name):
@@ -61,7 +61,7 @@ class BundleTests(unittest.TestCase):
                 self.assertTrue(info.external_attr >> 16 & stat.S_IXUSR)
             self.assertIsNone(zipped.testzip())
         (self.root / "Content/Voice/jim.wav").rename(self.root / "Content/Voice/other.wav")
-        with self.assertRaisesRegex(ValueError, "48 WAV"):
+        with self.assertRaisesRegex(ValueError, f"{bundle.WAVES} WAV"):
             bundle.build(self.root)
 
     def test_no_links(self):

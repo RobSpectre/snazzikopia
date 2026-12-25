@@ -23,6 +23,9 @@ namespace SnazMix
         if (Id == TEXT("skid")) return .30f;
         if (Id == TEXT("siren")) return .32f;
         if (Id == TEXT("putt")) return .53f;
+        if (Id == TEXT("piano")) return .5f;
+        // The recording of the curtain is a whisper, twenty decibels under the rest.
+        if (Id == TEXT("curtain")) return 2.7f;
         return .44f;
     }
 }
@@ -33,6 +36,11 @@ bool ASnazCity::HasSong(FName Id) const
 }
 
 void ASnazCity::Sound(FName Id)
+{
+    Sound(Id, 1.f, 1.f);
+}
+
+void ASnazCity::Sound(FName Id, float Tone, float Level, float Skip)
 {
     if (bSilent) return;
     if (Id == TEXT("rotate")) Id = TEXT("select");
@@ -49,10 +57,11 @@ void ASnazCity::Sound(FName Id)
         OneShots[0]->Stop();
         OneShots.RemoveAt(0);
     }
-    const float Range = Id == TEXT("step") ? .031f : .012f;
-    const float Pitch = 1.f + FMath::FRandRange(-Range, Range);
-    const float Gain = SnazMix::EffectLevel(Id) * (Narrating() ? .55f : 1.f);
-    if (auto* Shot = UGameplayStatics::SpawnSound2D(this, Clip, Gain, Pitch))
+    // No two steps sound the same, but a piano stays in tune.
+    const float Range = Id == TEXT("step") ? .031f : Id == TEXT("piano") ? 0.f : .012f;
+    const float Pitch = Tone * (1.f + FMath::FRandRange(-Range, Range));
+    const float Gain = Level * SnazMix::EffectLevel(Id) * (Narrating() ? .55f : 1.f);
+    if (auto* Shot = UGameplayStatics::SpawnSound2D(this, Clip, Gain, Pitch, Skip))
         OneShots.Add(Shot);
 }
 
@@ -156,7 +165,8 @@ void ASnazCity::TickAudio(float Dt)
 
     // The gain envelope is independent of each component's crossfade, so a
     // recording can start or end in the middle of a transition.
-    const bool bTalking = Narrating();
+    MusicHeld = FMath::Max(0.f, MusicHeld - Dt);
+    const bool bTalking = Narrating() || MusicHeld > 0.f;
     const float Gain = FMath::FInterpTo(MusicGain, bTalking ? SnazMix::UnderVoice : SnazMix::Full,
         Dt, bTalking ? 15.f : 4.f);
     if (Gain != MusicGain)
@@ -252,6 +262,6 @@ void ASnazCity::RailSound(float Speed)
             Player->SetPitchMultiplier(Pitch);
         }
     };
-    Layer(Chain,TEXT("lift"),.015f+.66f*(1.f-Fast),.81f+.38f*Fast);
+    Layer(Chain,TEXT("lift"),.025f+1.08f*(1.f-Fast),.81f+.38f*Fast);
     Layer(Coasting,TEXT("coast"),.06f+.67f*Fast,.72f+.026f*Speed);
 }

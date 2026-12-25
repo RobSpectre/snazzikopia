@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {makeKit} from '../src/world/kit.js'
 import {lunaPark} from '../src/world/luna.js'
 import {marquee} from '../src/marquee.js'
+import {bounds,placed} from '../src/props.js'
 import {createWorld} from '../src/world.js'
 
 const park={boxes:[],groups:[],signs:[],lights:[]}
@@ -127,7 +128,7 @@ function passenger(a,phase) {
 
 test('Passengers clear the fixed supports over a complete circuit',()=>{
   for(const a of rides) {
-    const fixed=boxes.filter(b=>!b.group && Math.abs(b.x-a.x)<5 && Math.abs(b.z-a.z+4)<4)
+    const fixed=[...boxes,...park.props.flatMap(placed).map(bounds)].filter(b=>!b.group && Math.abs(b.x-a.x)<5 && Math.abs(b.z-a.z+4)<4)
     // Include quarter-points on each segment of the steeper coaster courses.
     const samples=a.circuit?a.circuit.length*8:48
     for(let i=0;i<samples;i++) {

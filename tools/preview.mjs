@@ -13,7 +13,8 @@ import {crc32,deflateSync} from 'node:zlib'
 import {createWorld} from '../src/world.js'
 import {marquee} from '../src/marquee.js'
 import {actors} from '../src/actors.js'
-import {form} from '../src/forms.js'
+import {form,puppet} from '../src/forms.js'
+import {scenery} from '../src/props.js'
 
 const world=createWorld()
 const subjects=actors(world)
@@ -59,13 +60,13 @@ function flatten(actor) {
   if(names==='cups' && actor.stop==='home')actor={...actor,yaw:({hero:22,fleur:33,molly:-18}[actor.id]||0)*Math.PI/180}
   if(names==='hello' && actor.id==='ada')actor={...actor,yaw:-22*Math.PI/180}
   const s=Math.sin(actor.yaw),c=Math.cos(actor.yaw)
-  return actor.joints.flatMap(j=>j.parts.map(b=>({...b,
+  return puppet(actor).flatMap(j=>j.parts.map(b=>({...b,
     x:actor.x+b.x*c+b.z*s,y:actor.y+b.y,z:actor.z+b.z*c-b.x*s,ry:actor.yaw+(b.ry||0)
   })))
 }
 function writeScene(camera,path) {
   const [x,,z,span]=camera
-  const boxes=[...world.boxes,...subjects.flatMap(flatten),...world.signs.flatMap(marquee)]
+  const boxes=[...scenery(world),...subjects.flatMap(flatten),...world.signs.flatMap(marquee)]
     .filter(p=>span>18 || Math.hypot(p.x-x,p.z-z)<span*2+19+Math.max(p.w,p.d))
   boxes.push({x:0,y:-1.23,z:0,w:640,h:.4,d:640,color:'#1d3e68'})
   const lights=world.lights.filter(l=>Math.hypot(l.x-x,l.z-z)<span*1.4+12)

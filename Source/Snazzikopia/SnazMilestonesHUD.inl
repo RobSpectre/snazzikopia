@@ -158,12 +158,12 @@ void FSnazOverlay::MilestoneMap(float SeaX,float SeaY,const TArray<FVector2D>& P
         if (FVector::Dist2D(City.Places[I].Position,Feet)<360.) { AtPin=I; break; }
         if (FMath::Abs(Here.X-Pins[I].X)<19. && FMath::Abs(Here.Y-Pins[I].Y)<17.) AtPin=I;
     }
-    if (AtPin!=INDEX_NONE) Here=Pins[AtPin]+FVector2D(-16,-16);
+    if (AtPin!=INDEX_NONE) Here=Pins[AtPin]+FVector2D(-18,-18);
     if (Next!=INDEX_NONE && FMath::Abs(Here.X-Beacon.X)<21. && FMath::Abs(Here.Y-Beacon.Y)<20.)
         Here.Y+=32.;
-    Heart(Here.X,Here.Y,3.1f,Pink);
+    if (!Sticker(SnazSticker::Hero,Here.X,Here.Y-1.f-2.f*FMath::Abs(FMath::Sin(Time*2.4f)),32)) Heart(Here.X,Here.Y,3.1f,Pink);
     if (Next!=INDEX_NONE) Star(Beacon.X,Beacon.Y,3,Honey);
-    Heart(SeaX+37,SeaY+507,3,Pink);
+    if (!Sticker(SnazSticker::Hero,SeaX+34,SeaY+505,34)) Heart(SeaX+37,SeaY+507,3,Pink);
     Type(TEXT("You"),SeaX+54,SeaY+507,18,Paper,80);
     Star(SeaX+209,SeaY+507,3,Honey);
     Type(TEXT("Next stop"),SeaX+227,SeaY+507,18,Paper,138);
@@ -180,7 +180,7 @@ void FSnazOverlay::MilestoneMap(float SeaX,float SeaY,const TArray<FVector2D>& P
         if (Place.Id==TEXT("lot") && Step<SnazMilestones::LastStop)
             Hint=TEXT("A snowy lot by the East River.");
         else if (Hover!=Next)
-            Hint=Place.Act.IsEmpty() ? Place.Description : Place.Act+TEXT(" at ")+Place.Name;
+            Hint=Place.Act.IsEmpty() ? InHand(Game,Place.Description) : Place.Act+TEXT(" at ")+Place.Name;
     }
     Copy(Hint,Left+4,SeaY+481,534,50,21,Ink);
 }

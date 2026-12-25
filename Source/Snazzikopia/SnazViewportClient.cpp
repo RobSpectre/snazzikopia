@@ -1,10 +1,12 @@
 #include "SnazViewportClient.h"
+#include "SnazController.h"
 
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/PlayerInput.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
+#include "GenericPlatform/ICursor.h"
 #include "InputCoreTypes.h"
 #include "InputKeyEventArgs.h"
 #include "KeyState.h"
@@ -98,10 +100,18 @@ void USnazViewportClient::ClearHostPad()
 void USnazViewportClient::DeviceChanged(EInputDeviceConnectionState State, FPlatformUserId,
     FInputDeviceId Device)
 {
+#if PLATFORM_LINUX
+    // The number of a pad that goes means nothing here. See Vanish.
+    if (State == EInputDeviceConnectionState::Connected) Devices.Arrive(Device.GetId());
+    if (State != EInputDeviceConnectionState::Disconnected) return;
+    Devices.Vanish();
+    ClearHostPad();
+#else
     if (State != EInputDeviceConnectionState::Disconnected) return;
     const bool bWasHost = Devices.Host() == Device.GetId();
     Devices.Disconnect(Device.GetId());
     if (bWasHost) ClearHostPad();
+#endif
 }
 
 void USnazViewportClient::LostFocus(FViewport* InViewport)
@@ -143,6 +153,29 @@ bool USnazViewportClient::InputKey(const FInputKeyEventArgs& Args)
     Local.ControllerId = 0;
     Super::InputKey(Local);
     return true;
+}
+
+bool USnazViewportClient::HidesCursor() const
+{
+    // No arrow across the film or over a game played with a controller, not
+    // even while the window has yet to get the focus.
+    const auto* Game = Cast<ASnazController>(GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr);
+    return Game && (Game->bGamepad || (Game->bIntroPlaying && Game->Screen == TEXT("Title")));
+}
+
+EMouseCursor::Type USnazViewportClient::GetCursor(FViewport* InViewport, int32 X, int32 Y)
+{
+    return HidesCursor() ? EMouseCursor::None : Super::GetCursor(InViewport, X, Y);
+}
+
+void USnazViewportClient::KeepCursor() const
+{
+    // On Linux a window with a frame is never asked for its cursor while the
+    // mouse just moves or rests, so the game asks when the wrong one shows.
+    if (!FSlateApplication::IsInitialized()) return;
+    FSlateApplication& Slate = FSlateApplication::Get();
+    const TSharedPtr<ICursor> Cursor = Slate.GetPlatformCursor();
+    if (Cursor && (Cursor->GetType() == EMouseCursor::None) != HidesCursor()) Slate.OnCursorSet();
 }
 
 bool USnazViewportClient::InputAxis(FViewport* InViewport, FInputDeviceId Device, FKey Key,

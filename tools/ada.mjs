@@ -4,8 +4,9 @@ import {readFileSync,writeFileSync,mkdirSync} from 'node:fs'
 import {join} from 'node:path'
 import {createWorld} from '../src/world.js'
 import {actors} from '../src/actors.js'
-import {form} from '../src/forms.js'
+import {form,puppet} from '../src/forms.js'
 import {marquee} from '../src/marquee.js'
+import {scenery} from '../src/props.js'
 
 const [folder,width='800',spp='3',frame='all']=process.argv.slice(2)
 mkdirSync(folder,{recursive:true})
@@ -22,7 +23,7 @@ const rot=([x,y,z],pitch,yaw,roll)=>{
 }
 const row=(p,axes=[])=>[p.x,p.y,p.z,p.w,p.h,p.d,p.ry||0,p.rz||0,parseInt(p.color.slice(1),16),p.glow?1:0,form(p)+(axes.length?8:0),...axes.flat()].join(' ')
 const cc=(x,z)=>Math.hypot(x-33,z-58)
-const boxes=[...world.boxes,...world.signs.flatMap(marquee)].filter(p=>cc(p.x,p.z)<12+Math.max(p.w,p.d)/2)
+const boxes=[...scenery(world),...world.signs.flatMap(marquee)].filter(p=>cc(p.x,p.z)<12+Math.max(p.w,p.d)/2)
 const lights=world.lights.filter(l=>cc(l.x,l.z)<10).map(l=>[l.x,l.y,l.z,l.radius,parseInt(l.color.slice(1),16)].join(' '))
 const set=boxes.map(p=>row(p)).join('\n')+'\n'
 // SnazPets uses centimetres and a local +Y tube axis, which is +X here.
@@ -63,7 +64,7 @@ for(const [i,p] of poses.entries()){
     const isDog=actor.id==='ada'
     const center=isDog?dog:[33,.016*(1+sin(2.1*t)),58]
     const body=isDog?[pitch,yaw,roll]:[0,-45,0]
-    for(const j of actor.joints) {
+    for(const j of puppet(actor)) {
       const key=j.id, pivot=[j.x,j.y,j.z], shift=[0,0,0]
       let angle=[0,0,0]
       if(isDog){

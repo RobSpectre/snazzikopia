@@ -39,6 +39,7 @@ namespace SnazDevices
         // chooses the host, regardless of how USB slots were enumerated.
         bool Button(int Device, int Slot, Edge Event, bool IsMenu = false)
         {
+            Heard(Device);
             if (Device < 0 || !Focused) return false;
             const bool Fresh = Event == Edge::Press;
             if (Device == Second)
@@ -72,6 +73,7 @@ namespace SnazDevices
 
         bool Analog(int Device, int Slot, float Value)
         {
+            Heard(Device);
             if (Device < 0 || !Focused || !std::isfinite(Value)) return false;
             if (Device == Second)
             {
@@ -109,6 +111,7 @@ namespace SnazDevices
                     if (std::abs(Pending.Values[I]) > .16f) ActiveAxes |= Frame::Bit(I);
             }
             Second = -1;
+            Doubt = false;
             Pending = {};
         }
 
@@ -124,6 +127,30 @@ namespace SnazDevices
             if (Retired == Device) Retired = -1;
         }
 
+        // Unreal on Linux numbers a pad by its slot when it arrives and by
+        // SDL's own count when it goes, so all it says is that one is gone.
+        // With both in, whichever speaks next is the one that is still here.
+        void Vanish()
+        {
+            if (Primary >= 0 && Second >= 0 && !Doubt)
+            {
+                Doubt = true;
+                Pending.Down = Pending.Pressed = 0;
+                for (float& Value : Pending.Values) Value = 0.f;
+                return;
+            }
+            const int Host = Doubt || Second < 0 ? Primary : -1;
+            Doubt = false;
+            Disconnect(Second);
+            Disconnect(Host);
+        }
+
+        // A pad that comes back takes the slot that was left empty.
+        void Arrive(int Device)
+        {
+            if (Device == Primary || Device == Second) Doubt = false;
+        }
+
         void Focus(bool Enabled)
         {
             Focused = Enabled;
@@ -136,12 +163,20 @@ namespace SnazDevices
         }
 
     private:
+        void Heard(int Device)
+        {
+            if (!Doubt || Device < 0 || (Device != Primary && Device != Second)) return;
+            Doubt = false;
+            Disconnect(Device == Primary ? Second : Primary);
+        }
+
         int Primary = -1;
         int Second = -1;
         int Retired = -1;
         std::uint32_t ActiveAxes = 0;
         bool KeyboardHost = false;
         bool Focused = true;
+        bool Doubt = false;
         Frame Pending;
     };
 }

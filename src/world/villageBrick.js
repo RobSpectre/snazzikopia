@@ -3,7 +3,7 @@ import { cream, gold, glow, iron, lemon, pine, sides, snow, solid } from './kit.
 // Two adjoining East Village walk-ups. Distances on the facade run out from
 // the face of the masonry, leaving the sidewalk clear below the iron stairs.
 export function villageBrick(kit) {
-  const { b, beam, garland, sign, wreath } = kit
+  const { world, b, beam, garland, sign, wreath } = kit
   const front = -21.63
   const rail = '#202538'
   for (const side of sides) {
@@ -13,7 +13,8 @@ export function villageBrick(kit) {
     const brick = books ? '#794044' : '#a45242'
     const trim = books ? '#275052' : '#55283a'
     const stone = books ? '#d3a48b' : '#ecc7a6'
-    const box = (u,y,d,w,h,t,c,p) => b(x+u,y,front+d,w,h,t,c,p)
+    // The iron stairs and the awnings hang far out. They leave with their wall.
+    const box = (u,y,d,w,h,t,c,p) => b(x+u,y,front+d,w,h,t,c,d+t/2>.5?{...p,overhang:true}:p)
     box(0,height/2,-1,7.58,height,2,brick,solid)
     // Staggered face brick, alternating corner courses and a dentilled cornice.
     for (let j=0;j<23;j++) {
@@ -65,12 +66,16 @@ export function villageBrick(kit) {
         box(center+i*2.1,landing+.81,.68,.08,.083,1.15,rail)
         for(let j=1;j<=4;j++) box(center+i*2.1,landing+.42,.18+j*.21,.05,.8,.05,rail)
       }
-      if (floor===0) garland(x+center-2,landing+.76,front+1.31,x+center+2,landing+.76,front+1.31,.33,12)
+      if (floor===0) {
+        const first=world.boxes.length
+        garland(x+center-2,landing+.76,front+1.31,x+center+2,landing+.76,front+1.31,.33,12)
+        for(const p of world.boxes.slice(first)) p.overhang=true
+      }
     }
     const stair = x-side*1.14
     for(const d of [.39,1.03]) {
-      beam(stair-1.28,3.25,front+d,stair+1.28,3.25+step,front+d,.103,rail)
-      beam(stair-1.28,4.04,front+d,stair+1.28,4.04+step,front+d,.065,rail)
+      beam(stair-1.28,3.25,front+d,stair+1.28,3.25+step,front+d,.103,rail,{overhang:true})
+      beam(stair-1.28,4.04,front+d,stair+1.28,4.04+step,front+d,.065,rail,{overhang:true})
     }
     for(let j=1;j<12;j++) {
       const u = -side*1.14 + 2.56*(j/12-.5), y = 3.25+step*j/12

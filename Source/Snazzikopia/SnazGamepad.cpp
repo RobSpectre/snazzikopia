@@ -4,6 +4,7 @@
 #include "SnazCity.h"
 #include "SnazHUD.h"
 #include "SnazPawn.h"
+#include "SnazShelf.h"
 #include "GameFramework/PlayerInput.h"
 #include "InputCoreTypes.h"
 
@@ -31,6 +32,11 @@ bool ASnazController::HandleGamepad(float Dt)
         Down(EKeys::Gamepad_LeftTrigger),Press(EKeys::Gamepad_LeftTrigger));
     const bool RT=Pad.RT.Update(Axis(EKeys::Gamepad_RightTriggerAxis),
         Down(EKeys::Gamepad_RightTrigger),Press(EKeys::Gamepad_RightTrigger));
+    if (Pad.Brush && (!(Pad.Brush<0 ? Pad.LT : Pad.RT).Held || Screen!=TEXT("Play") || !Builder->bBuilding || !bGamepad))
+    {
+        Pad.Brush=0;
+        Builder->BrushHeld(false);
+    }
     const bool North=Press(EKeys::Gamepad_DPad_Up);
     const bool South=Press(EKeys::Gamepad_DPad_Down);
     const bool West=Press(EKeys::Gamepad_DPad_Left);
@@ -48,7 +54,7 @@ bool ASnazController::HandleGamepad(float Dt)
         bool Desktop=HasMouse && Pad.bMouseKnown &&
             (FMath::Abs(MX-Pad.MouseX)>3.f || FMath::Abs(MY-Pad.MouseY)>3.f);
         static const FKey Keys[]={
-            EKeys::LeftMouseButton,EKeys::RightMouseButton,EKeys::MouseScrollUp,EKeys::MouseScrollDown,
+            EKeys::LeftMouseButton,EKeys::RightMouseButton,EKeys::MiddleMouseButton,EKeys::MouseScrollUp,EKeys::MouseScrollDown,
             EKeys::G,EKeys::W,EKeys::A,EKeys::S,EKeys::D,EKeys::Q,EKeys::E,EKeys::F,EKeys::B,EKeys::R,
             EKeys::Enter,EKeys::Escape,EKeys::Tab,EKeys::SpaceBar,EKeys::H,EKeys::J,EKeys::K,
             EKeys::L,EKeys::M,EKeys::N,EKeys::P,EKeys::T,EKeys::V,EKeys::Y,EKeys::Z,EKeys::C,
@@ -132,11 +138,18 @@ bool ASnazController::HandleGamepad(float Dt)
         if (B) Do(TEXT("Close"));
         else if (A) Do(TEXT("BattleHit"));
         else if (X) Do(TEXT("BattleDodge"));
+        else if (LB || RB) Do(TEXT("BattleSwap"),RB ? 1 : -1);
+        else if (Y) Do(TEXT("BattleAssist"));
         return true;
     }
     if (Screen==TEXT("Talk"))
     {
         Pad.Focus=INDEX_NONE;
+        if (Evening.Choosing() && Pad.Nav.Step(Heading,Step,PressedDir!=0))
+        {
+            Do(TEXT("Choice"),Heading<0 ? -1 : 1);
+            return true;
+        }
         if (B) Do(TEXT("Close"));
         else if (A) Do(TEXT("Next"));
         else if (X) Do(TEXT("Voice"));
@@ -185,13 +198,21 @@ bool ASnazController::HandleGamepad(float Dt)
                 for (int32 I=0; I<Num; ++I)
                     if (Eligible(I)) { Pad.Focus=I; break; }
         }
+        if (Screen==TEXT("Catalog") && (LB || RB || LT || RT))
+        {
+            // The triggers walk along the shelves and the bumpers turn pages.
+            if (LT || RT) FSnazShelf::Step(*this,RT ? 1 : -1);
+            else FSnazShelf::Flip(*this,RB ? 1 : -1);
+            ResetFocus();
+            return true;
+        }
         if (Pad.Focus==INDEX_NONE) return true;
         auto Click=[&](int32 I)
         {
             const auto& Item=Items[I];
             const FName Before=Screen;
             Panel->Click(Item.X+Item.Width*.5f,Item.Y+Item.Height*.5f);
-            if (Screen!=Before || Item.Action==TEXT("Shelf") || Item.Action==TEXT("ParkPage") ||
+            if (Screen!=Before || Item.Action==TEXT("Shelf") || Item.Action==TEXT("Category") || Item.Action==TEXT("ParkPage") ||
                 Item.Action==TEXT("AskReplay") || Item.Action==TEXT("CancelReplay"))
             {
                 ResetFocus();
@@ -201,18 +222,25 @@ bool ASnazController::HandleGamepad(float Dt)
         if (LB || RB)
         {
             const int32 Dir=RB ? 1 : -1;
-            if (Screen==TEXT("Catalog") || Screen==TEXT("Park"))
+            if (Screen==TEXT("Help"))
             {
-                const bool Library=Screen==TEXT("Catalog");
-                const FName PageId=Library ? TEXT("Shelf") : TEXT("ParkPage");
-                const int32 Wanted=(Library ? Panel->Shelf : Panel->ParkPage)+Dir;
+                Panel->HelpPage=RB ? 1 : 0;
+                ResetFocus();
+                return true;
+            }
+            if (Screen==TEXT("Dex"))
+            {
+                Do(TEXT("Choice"),RB ? 1 : -1);
+                ResetFocus();
+                return true;
+            }
+            if (Screen==TEXT("Park"))
                 for (int32 I=0; I<Num; ++I)
-                    if (Items[I].Action==PageId && Items[I].Value==Wanted)
+                    if (Items[I].Action==TEXT("ParkPage") && Items[I].Value==Panel->ParkPage+Dir)
                     {
                         Click(I);
                         return true;
                     }
-            }
             for (int32 I=1; I<Num; ++I)
             {
                 const int32 Next=(Pad.Focus+Dir*I+Num)%Num;
@@ -246,7 +274,10 @@ bool ASnazController::HandleGamepad(float Dt)
         if (W<=0 || H<=0) return true;
         const double Scale=FMath::Min(W/1280.,H/720.);
         auto& Cursor=Builder->PadCursor;
-        if (!Builder->bPadCursor || RS)
+        // Over something she built, the right stick picks it up instead.
+        const bool bPick=RS && !Golf && Builder->bPadCursor && Builder->bCanErase;
+        if (bPick) Builder->Pick();
+        if (!Builder->bPadCursor || (RS && !bPick))
             Cursor=FVector2D(W*(Golf?.5:.62),H*.5);
         const bool UseLeft=Golf && !Right.Active();
         const FVector2D Move=UseLeft?FVector2D(Left.X,-Left.Y):FVector2D(Right.X,Right.Y);
@@ -269,15 +300,20 @@ bool ASnazController::HandleGamepad(float Dt)
         if (X || (B && Builder->bBuilding && !Builder->bFlying)) return Do(TEXT("Build"));
         if (LS) return Do(TEXT("Fly"));
         if (LT && !Home.Active() && !Builder->bBuilding && !Street.Prompt().IsEmpty()) return Do(TEXT("StreetUse"));
-        if (A && !Builder->bDriving && !Prompt.IsEmpty() && !Builder->bFlying) return Do(TEXT("Talk"));
+        if (A && !Builder->bDriving && !Prompt.IsEmpty() && !Builder->bFlying) return Evening.JustTalked() || Do(TEXT("Talk"));
         if (Builder->bBuilding)
         {
             if (North) Do(TEXT("Rotate"));
             else if (South) Do(TEXT("Save"));
             else if (West) Do(TEXT("Undo"));
             else if (East) Do(TEXT("Redo"));
-            else if (LT) Builder->Erase();
-            else if (RT) Builder->Place();
+            else if (LT || RT)
+            {
+                if (LT) Builder->Erase(); else Builder->Place();
+                // Held down it goes on along the wall or over the floor.
+                Builder->BrushHeld(true);
+                Pad.Brush=LT ? -1 : 1;
+            }
         }
         else
         {

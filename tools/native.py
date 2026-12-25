@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import struct
 import subprocess
 import sys
 import uuid
@@ -39,6 +40,35 @@ def run(*args, env=None, timeout=None):
     subprocess.run([str(arg) for arg in args], cwd=ROOT, env=env, timeout=timeout, check=True)
 
 
+def check_cast(city):
+    """The sculpted characters live beside City.json. Both come from one bake."""
+    path = ROOT / "Content/Data/Cast.bin"
+    people = [*city.get("rigs", []), *city.get("walkers", []), *filter(None, [city.get("partner")])]
+    wanted = {joint["mesh"] for rig in people for joint in rig["joints"] if joint.get("mesh")}
+    wanted |= {prop["mesh"] for prop in city.get("props", [])}
+    if not wanted:
+        return
+    if not path.is_file():
+        raise RuntimeError("Missing Content/Data/Cast.bin. Restore it or run node tools/bake.mjs.")
+    try:
+        with path.open("rb") as stream:
+            magic, version, size = struct.unpack("<4sII", stream.read(12))
+            if magic != b"SNZC" or version != 1:
+                raise ValueError("Unknown format")
+            meshes = json.loads(stream.read(size))["meshes"]
+        room = path.stat().st_size - 12 - size
+        whole = all(lod["vo"] + 28 * lod["v"] <= room and lod["io"] + 4 * lod["i"] <= room
+                    for mesh in meshes for lod in mesh["lods"])
+        names = {mesh["id"] for mesh in meshes}
+    except (KeyError, TypeError, ValueError, struct.error) as exc:
+        raise RuntimeError(f"Cannot read Content/Data/Cast.bin. {exc}") from exc
+    if not whole:
+        raise RuntimeError("Content/Data/Cast.bin is cut short. Restore it or run node tools/bake.mjs.")
+    missing = sorted(wanted - names)
+    if missing:
+        raise RuntimeError(f"Cast.bin and City.json come from different bakes. Missing {', '.join(missing[:5])}.")
+
+
 def check_project():
     """Catch incomplete extractions before compiling the editor module."""
     for path in (PROJECT, BOOTSTRAP):
@@ -56,6 +86,7 @@ def check_project():
             or not all(isinstance(name, str) for name in audio)
             or len({name.lower() for name in audio}) != len(audio)):
         raise RuntimeError("Invalid audio manifest or schema in Content/Data/City.json.")
+    check_cast(city)
 
     # Match the source naming and lowercase receipt keys in tools/prepare.py.
     sources = [prefix + path.stem for folder, prefix in (("Voice", "voice_"), ("Audio", ""))
@@ -167,7 +198,7 @@ def build_game(mode, engine_root, compact=False, handheld=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=("play", "demo", "movie", "house", "house-movie", "streets", "streets-movie", "prepare", "smoke", "package"), nargs="?", default="play")
-    parser.add_argument("--handheld", action="store_true", help="Target 30 fps with reduced scene cost in play, demo and smoke modes")
+    parser.add_argument("--handheld", action="store_true", help="Target 60 fps with reduced scene cost in play, demo and smoke modes")
     parser.add_argument("--compact", action="store_true",
                         help="Limit editor build workers and use a 960 x 540 game window.")
     args = parser.parse_args()

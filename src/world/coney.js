@@ -1,8 +1,9 @@
 import { cyclone } from './cyclone.js'
+import { polarBears } from './shore.js'
 import { iron, pine, gold, cream, cherry, snow, glow, lemon, sides, solid, lights } from './kit.js'
 
 export function coneyIsland(kit) {
-  const {b,sign,stripe,bench,lamp,kiosk,garland,light,pick,tree,snowman} = kit
+  const {b,sign,stripe,bench,lamp,kiosk,garland,light,pick,tree,snowman,flock,prop} = kit
   // Surf Avenue parallels the broad planked boardwalk and winter beach.
   stripe(39,45,78,20,'#c9bcae')
   stripe(39,40,78,4.35,'#606f8a',.006)
@@ -73,18 +74,11 @@ export function coneyIsland(kit) {
   // Ada has counted an unattended sandwich and all twelve of its admirers.
   const gulls=[[-6.4,-1.52],[-6,-.52],[-5.41,-1.79],[-5.21,-.32],[-4.39,-1.2],
     [-5.32,1.17],[-6.42,.67],[5,1.4],[5.7,1],[3.8,-1.41],[4.51,-1.88],[4,-.73]]
-  for(const [u,v] of gulls){
-    const x=33+u,z=58+v
-    b(x,.122,z,.17,.18,.079,gold)
-    b(x,.244,z,.24,.2,.43,snow)
-    for(const i of sides) b(x+i*.115,.256,z-.055,.07,.15,.36,'#899cb8')
-    b(x,.39,z+.145,.188,.198,.19,snow)
-    b(x,.365,z+.27,.105,.066,.124,gold)
-    for(const i of sides) b(x+i*.079,.424,z+.212,.037,.037,.037,iron)
-  }
-  b(27.4,.067,57,.54,.1,.35,'#eeab50')
-  b(27.4,.149,57,.48,.08,.337,pine)
-  b(27.4,.246,57,.54,.116,.35,'#edaf64')
+  // They face it, give or take, so that nobody can say they were staring.
+  const lunch=[27.4,57]
+  flock('gull',33,58,gulls.map(([u,v],i)=>({x:33+u,z:58+v,pose:i%3===1?'peck':'stand',
+    ry:Math.atan2(lunch[0]-33-u,lunch[1]-58-v)+.9*Math.sin(i*2.3)})),lunch)
+  prop('sandwich',lunch[0],.012,lunch[1],.35)
   // Souvenir photo arch at the central entrance.
   for(const i of sides) {
     b(33+i*5.56,1.93,54.54,.43,3.86,.45,'#2c859b',solid)
@@ -95,6 +89,7 @@ export function coneyIsland(kit) {
   sign(33,3.9,54.91,11.52,1.14,'CONEY ISLAND',cream,'#b73153')
   for(let i=-12;i<=12;i++) b(33+i*.466,4.69,54.77,.18,.18,.18,i%2?lemon:'#ff8799',glow)
   light(33,3.1,55.7,'#ff6f97',5.8)
+  polarBears(kit)
 }
 
 function oceanEnd({b,stripe,bench,garland,lamp,light,snowman}) {
@@ -202,11 +197,13 @@ function parachute({b,beam,light}) {
   for(const i of sides) for(const j of sides) {
     const p=(h,u=0,v=0)=>[x+i*(2.15-h*.078)+u,h,z+j*(2.15-h*.078)+v]
     beam(...p(.61),...p(16),.23,c)
+    // The lowest lamp steps aside with its leg, or it hangs over the sideshow stage alone.
+    const [lx,,lz]=p(8.305), leg={batch:[Math.floor(lx/6),Math.floor(lz/6),1].join(',')}
     for(let k=0;k<7;k++) {
       const h=.87+k*2.09
       beam(...p(h),...p(h+2.09,-i*(4.3-(h+2.09)*.156)),.09,steel)
       beam(...p(h),...p(h+2.09,0,-j*(4.3-(h+2.09)*.156)),.09,steel)
-      b(...p(h),.34,.29,.34,lit,glow)
+      b(...p(h),.34,.29,.34,lit,k?glow:{...glow,...leg})
     }
   }
   b(x,15.61,z,2.06,1.28,2.06,c)

@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "SnazShopLedger.h"
+#include "UObject/WeakObjectPtr.h"
 
 class ASnazController;
 class USceneComponent;
@@ -18,6 +19,8 @@ public:
     void Restore(const FString& Data);
     static FVector Entrance(int32 Index);
     int32 Station() const { return Counter; }
+    // Back to where she was when she opened it, still building if she was.
+    void Leave();
     int32 Credits() const { return Ledger.Balance; }
     int32 Outfit() const { return Ledger.Wardrobe; }
     int32 Kart() const { return Ledger.Garage; }
@@ -33,9 +36,11 @@ private:
     ASnazController* Host = nullptr;
     FSnazShopLedger Ledger;
     int32 Counter = 0;
+    bool bErrand = false, bWasBuilding = false, bWasFlying = false;
+    FVector CameFrom = FVector::ZeroVector;
+    FRotator Faced = FRotator::ZeroRotator;
     FString Feedback;
     bool bPlaced = false;
-    TArray<TWeakObjectPtr<USceneComponent>> Clothes;
     TWeakObjectPtr<USceneComponent> Body;
     TWeakObjectPtr<USceneComponent> Wheels[4];
     FVector LastPosition = FVector::ZeroVector;

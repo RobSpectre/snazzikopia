@@ -349,7 +349,8 @@ function station({b,sign,beam,light}) {
   for (let j=0;j<4;j++) {
     const h=.2*(4-j)
     b(159.775-.42*j,h/2,22,.42,h,3.73,mahogany,solid)
-    b(159.775-.42*j,h-.035,22,.429,.07,3.78,timber)
+    // The board lies on the riser. Level with it, the two would flicker.
+    b(159.775-.42*j,h-.02,22,.429,.07,3.78,timber)
   }
   // The lit approach leads from the ticket window to the boarding platform.
   for (let i=0;i<22;i++) {

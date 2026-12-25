@@ -12,6 +12,11 @@ LAUNCHERS = {"Build.command", "Build.bat"}
 TOP = LAUNCHERS | {".gitignore", ".gitattributes", "Snazzikopia.uproject", "package.json", "package-lock.json"}
 ICONS = {"Build/Mac/Application.icns", "Build/Windows/Application.ico", "Build/Linux/Application.png"}
 CITY = "Content/Data/City.json"
+CAST = "Content/Data/Cast.bin"
+# The bake lists whatever lies in the two audio folders, a stray private
+# recording included. Count on purpose: raise this only for a sound that may
+# be published.
+WAVES = 49
 TYPE_FILES = {
     "Content/Data/Type/Calistoga-Regular.ttf", "Content/Data/Type/calistoga-OFL.txt",
     "Content/Data/Type/barlowcondensed-BarlowCondensed-SemiBoldItalic.ttf",
@@ -20,7 +25,9 @@ TYPE_FILES = {
 }
 REQUIRED = TOP | ICONS | TYPE_FILES | {"PLAY.md", "tools/ci_package.py",
                          "Content/Data/Art/TwoTickets.png", "Content/Data/Art/LoveNote.png",
-                         CITY, "tools/native.py", "tools/prepare.py", "Config/DefaultGame.ini",
+                         "Content/Data/Art/Stickers.png", "Content/Data/Art/Pieces.png",
+                         CITY, CAST, "tools/native.py", "tools/prepare.py", "tools/shade_city.py",
+                         "tools/shade_pieces.py", "Config/DefaultGame.ini",
                          "Source/Snazzikopia/Snazzikopia.Build.cs", "Source/Snazzikopia.Target.cs",
                          "Source/SnazzikopiaEditor.Target.cs"}
 WORKFLOWS = {".github/workflows/checks.yml", ".github/workflows/package.yml"}
@@ -62,7 +69,7 @@ def files(root):
             elif parts[0] == "Build":
                 keep = key in ICONS
             elif parts[0] == "Content":
-                keep = (key in TYPE_FILES or key == CITY
+                keep = (key in TYPE_FILES or key in {CITY, CAST}
                         or (parts[:-1] == ("Content", "Data", "Art") and path.suffix.lower() == ".png")
                         or (len(parts) == 3 and parts[1] in {"Audio", "Voice"} and path.suffix == ".wav"))
             elif parts[0] == "Resources":
@@ -85,8 +92,8 @@ def files(root):
     audio = json.loads(paths[CITY].read_text(encoding="utf-8"))["audio"]
     waves = [("voice_" if path.parent.name == "Voice" else "") + path.stem
              for path in paths.values() if path.suffix == ".wav"]
-    if len(waves) != 48 or len({name.casefold() for name in waves}) != 48 or sorted(audio) != sorted(waves):
-        raise ValueError("Expected exactly the 48 WAV files listed in City.json")
+    if len(waves) != WAVES or len({name.casefold() for name in waves}) != WAVES or sorted(audio) != sorted(waves):
+        raise ValueError(f"Expected exactly the {WAVES} WAV files listed in City.json")
     return {f"{PROJECT}/{key}": paths[key] for key in sorted(paths)}
 
 

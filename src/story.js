@@ -120,11 +120,14 @@ export const dialogue = {
     'Molly|Or look in Kits. I found a whole pink heart in there. Click once to put it down. Z puts it right back in the bag.'],
   again:['Molly|Press M to see the map. The little star will show you where to go. I’ll be in the bag.','Fleur|She means her bag. Yours contains a disturbing number of lamps.'],
   golfEarly:['The starter|Our royal patron is away on very important snake business. Want to play a round while we wait?'],
-  coneyEarly:['The ticket taker|A tiny visitor has a reservation here later. I’m under strict instructions to keep the gulls out of her snacks.'],
+  coneyEarly:['The ticket taker|A tiny visitor has a reservation here later. I’m under strict instructions to keep the gulls out of her snacks.',
+    'Snazzica|Are you three gulls in a coat?','The ticket taker|We are one tall man.'],
   cyclone:[
     'The operator|Two front-row tickets. One of you appears to be carrying a brownstone.',
     'Snazzica|It fits under the seat.',
-    'The operator|Naturally. C changes your view. Space gets you another lap. Escape takes you back to the platform.'
+    'The operator|Naturally. C changes your view. Space gets you another lap. Escape takes you back to the platform.',
+    'Snazzica|Is it fast?',
+    'The operator|This used to be a side parting.'
   ],
   sideshow:[
     'Snazzica|Wait a minute. That name in lights. That’s my roommate!',
@@ -135,16 +138,24 @@ export const dialogue = {
   luna:[
     'The gatekeeper|Two all-night wristbands, prepaid through the end of Christmas. You can come back with L.',
     'Snazzica|And if I win a giant bear?',
-    'The gatekeeper|We measured the handpurse. You can win the whole booth.'
+    'The gatekeeper|We measured the handpurse. You can win the whole booth.',
+    'Snazzica|How do the wristbands go on?',
+    'The gatekeeper|Tusks. Nobody has ever asked for a refund.'
   ],
   marathon:[
     'The starter|Staten Island to Central Park. All five boroughs, compressed to fit in a handpurse.',
-    'The starter|Run through the lit gates in order. Hold Shift to sprint. Your clock starts when you move. The cats have declined to participate.'
+    'The starter|Run through the lit gates in order. Hold Shift to sprint. Your clock starts when you move. The cats have declined to participate.',
+    'The starter|I ran it myself once. I expect to finish by spring.'
   ],
-  park:['The marshal|This is the finish line. Start in Staten Island for the full parade of bridges.','The marshal|Or just sit here and look at the snow. It counts as a very good night either way.'],
+  park:['The marshal|This is the finish line. Start in Staten Island for the full parade of bridges.','The marshal|Or just sit here and look at the snow. It counts as a very good night either way.',
+    'The marshal|I buried the medals. I will remember where.'],
   irving:['The door goblin|Nekrogoblikon at Irving Plaza! Coat check is full. We’re checking grudges in the basement.','Snazzica|I’m keeping mine. It goes with the boots.'],
-  townhall:['The usher|Welcome to Joel and Julia’s Advent Carolndar. Twenty-four doors and one functioning hinge.','Snazzica|Open the one with the little chocolate amp.'],
-  lpr:['The sound engineer|Angine de Poitrine at Le Poisson Rouge. I put down tape to mark the beat. We’ve used up the roll.','Snazzica|Fantastic. I brought another one.'],
-  terminal5:['The balcony attendant|Puscifer tonight. The best sightline at Terminal 5 is directly behind a guy who is six foot eight.','Snazzica|Good thing I can fly.'],
-  carnegie:['The usher|The Mountain Goats at Carnegie Hall. We have the usual rules about quiet during the show.','Snazzica|Do the goats know?','The usher|We’ve written. They’ve eaten the letter.']
+  townhall:['The usher|Welcome to Joel and Julia’s Advent Carolndar. Twenty-four doors and one functioning hinge.','Snazzica|Open the one with the little chocolate amp.',
+    'The usher|If anyone from Coney asks, I am at Coney.'],
+  lpr:['The sound engineer|Angine de Poitrine at Le Poisson Rouge. I put down tape to mark the beat. We’ve used up the roll.','Snazzica|Fantastic. I brought another one.',
+    'The sound engineer|That is the beat. That is also my shoe.'],
+  terminal5:['The balcony attendant|Puscifer tonight. The best sightline at Terminal 5 is directly behind a guy who is six foot eight.','Snazzica|Good thing I can fly.',
+    'The balcony attendant|He came with the building.'],
+  carnegie:['The usher|The Mountain Goats at Carnegie Hall. We have the usual rules about quiet during the show.','Snazzica|Do the goats know?','The usher|We’ve written. They’ve eaten the letter.',
+    'Snazzica|Haven’t we met?','The usher|I have one of those faces. It is mostly beak.']
 }

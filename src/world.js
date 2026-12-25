@@ -1,7 +1,7 @@
 import {nightSky} from './world/sky.js'
 // A pocket New York. Coordinates are metres, Y up, north is -Z.
 // Keep this module platform-independent. The native build bakes the same layout.
-import { makeKit } from './world/kit.js'
+import { makeKit, smallLife } from './world/kit.js'
 import { boroughs } from './world/boroughs.js'
 import { manhattan } from './world/manhattan.js'
 import { coneyIsland } from './world/coney.js'
@@ -10,6 +10,7 @@ import { race } from './world/race.js'
 import { lunaPark } from './world/luna.js'
 import { sideshow } from './world/sideshow.js'
 import { eastVillage } from './world/eastVillage.js'
+import { snowbanks } from './world/snow.js'
 
 export function createWorld() {
   const world = {
@@ -38,7 +39,8 @@ export function createWorld() {
   place('magic', 'Beauty & Essex', 14.85, 8.3, 'Find the pawn shop on Essex Street.')
   place('jim', 'Beetle House', 8, -4.4, 'Every night is Halloween in the East Village.')
   place('shed', 'The Shed', -26, -20.8, 'The theater that rolls on wheels at Hudson Yards.')
-  place('picnic', 'Brookfield Place', -28, 16.2, 'A winter picnic under the palms.')
+  // Boaty is wide. He keeps his spot under the arch and she arrives by the blanket.
+  place('picnic', 'Brookfield Place', -28.4, 17, 'A winter picnic under the palms.', 0, {host:[-26.84,15.93]})
   place('firehouse', 'Hook & Ladder 8', -15, 8, 'Look for the red garage on North Moore.')
   place('cyclone','Coney Island Cyclone',156,22,'Take the front seat. C changes your view. Space repeats the lap.')
   place('sideshow','Coney Island Sideshow',11,58,'Obsidian Absurd onstage at Surf Avenue. Roommates get the best seats.')
@@ -52,6 +54,8 @@ export function createWorld() {
   sideshow(kit)
   lunaPark(kit)
   eastVillage(kit)
+  smallLife(kit)
+  snowbanks(kit)
   nightSky(kit)
   return world
 }

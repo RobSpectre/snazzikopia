@@ -22,6 +22,7 @@ public:
     static USnazViewportClient* Get(const APlayerController* Player);
     FSnazGuestPad PollGuest();
     void ReleaseGuest() { Devices.ReleaseGuest(); }
+    void KeepCursor() const;
     void SetKeyboardHost(bool bEnabled) { Devices.SetKeyboardHost(bEnabled); }
 
     virtual void Init(FWorldContext& WorldContext, UGameInstance* OwningGameInstance,
@@ -31,10 +32,12 @@ public:
     using UGameViewportClient::InputAxis;
     virtual bool InputAxis(FViewport* InViewport, FInputDeviceId Device, FKey Key,
         float Delta, float DeltaTime, int32 NumSamples = 1, bool bGamepad = false) override;
+    virtual EMouseCursor::Type GetCursor(FViewport* InViewport, int32 X, int32 Y) override;
     virtual void LostFocus(FViewport* InViewport) override;
     virtual void ReceivedFocus(FViewport* InViewport) override;
 
 private:
+    bool HidesCursor() const;
     SnazDevices::Router Devices;
     FDelegateHandle ConnectionHandle;
     void DeviceChanged(EInputDeviceConnectionState State, FPlatformUserId User, FInputDeviceId Device);

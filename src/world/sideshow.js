@@ -30,7 +30,15 @@ export function sideshow({b,sign,light,beam}) {
     light(x+i*2.22,2.74,z+1.79,i<0?'#ffa483':'#68e2ff',6.7)
   }
   b(x,5.74,z,8.66,1.77,5.55,red,solid)
-  b(x,6.67,z,8.98,.16,5.84,snow)
+  // Set back from the fascia, so the drooping edge clears the lettering.
+  b(x,6.68,z-.2,8.98,.16,5.44,snow)
+  // A scallop shell of lights over the door, with a pearl where it opens.
+  for(let i=-4;i<=4;i++){
+    const a=i*.33, r=2.35-.07*i*i
+    beam(x+.2*Math.sin(a),6.78,z+1.9,x+r*Math.sin(a),6.78+r*Math.cos(a),z+1.75,.62,i%2?'#ff8a6e':'#ffd9b8',{shape:'lock'})
+    b(x+(r+.12)*Math.sin(a),6.8+(r+.12)*Math.cos(a),z+1.85,.17,.17,.17,i%2?teal:lemon,glow)
+  }
+  b(x,7,z+2.2,.6,.6,.5,'#fff4d6',{shape:'oval',glow:true})
   for(let i=-9;i<=9;i++){
     b(x+i*.445,4.94,z+2.65,.43,.64+.35*Math.cos(i*1.4),.22,i%2?red:burgundy)
     b(x+i*.445,6.53,z+2.87,.179,.186,.071,i%2?teal:lemon,glow)

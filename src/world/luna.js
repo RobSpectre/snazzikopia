@@ -610,7 +610,11 @@ function roundabout(k) {
 // Prize tables use an open front so the targets, plush toys and counters can
 // be seen from a standing visitor's position and the overhead camera.
 function booth({b,sign},x,z,kind,i,name,paint) {
-  const p=frame(b,undefined,x,0,z)
+  // Tile edges run through these rows. Each booth goes by the tile of its
+  // middle, so no half of an awning and no bear stays behind in the air.
+  const part=frame(b,undefined,x,0,z)
+  const p=(u,y,v,w,h,d,color,props)=>part(u,y,v,w,h,d,color,
+    {batch:[Math.floor(x/6),Math.floor(z/6),y>1.6||h>2?1:0].join(','),...props})
   const game=kind==='game',shop=kind==='shop'
   const lit=[lemon,pink,mint][i%3], top=game?3.27:2.89
   p(0,.47,0,3.72,.94,1.86,dark,solid)

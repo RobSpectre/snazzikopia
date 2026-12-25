@@ -7,61 +7,10 @@
 #include "SnazCity.h"
 #include "SnazController.h"
 #include "SnazGrid.h"
+#include "SnazHouseRules.h"
 #include "SnazIntro.h"
-
-namespace SnazMotion
-{
-    constexpr float Radius = 29.f;
-    constexpr float Height = 166.f;
-    constexpr float Gravity = 2300.f;
-    constexpr double StepHeight = 51.0;
-    constexpr int32 HistoryLimit = 256;
-
-    FVector Base(const FIntVector& Cell)
-    {
-        return FVector(Cell.X * SnazGrid::Width, Cell.Y * SnazGrid::Width, Cell.Z * SnazGrid::Rise);
-    }
-
-    int32 Levels(const FSnazBlock& Block)
-    {
-        return Block.Height <= SnazGrid::Rise + 0.01f ? 1 : 2;
-    }
-
-    static bool Inside(const FIntVector& Cell, FIntPoint Min, FIntPoint Max)
-    {
-        return Cell.X >= Min.X && Cell.X <= Max.X && Cell.Y >= Min.Y && Cell.Y <= Max.Y;
-    }
-
-    // Exact old-land cells made unavailable by the new waterfront. Restrict
-    // the exception to loading saved pieces, including later resaves. The
-    // old bridge already blocked the bottom two levels at (24,35).
-    static bool LegacyWaterfront(const FIntVector& Cell, int32 Levels)
-    {
-        const bool Rail = (Cell.X == 4 && Cell.Y >= 31 && Cell.Y <= 35) ||
-            (Cell.Y == 30 && Cell.X >= 5 && Cell.X <= 10);
-        if (Rail) return Cell.Z <= 1 && Cell.Z + Levels >= 2;
-        if (Cell.X == 8 && Cell.Y == 28) return Cell.Z <= 2;
-        if (Cell.X < 22 || Cell.X > 24 || Cell.Y < 31 || Cell.Y > 35 || Cell.Z > 18) return false;
-        return Cell.X != 24 || Cell.Y != 35 || Cell.Z >= 2;
-    }
-
-    static FSnazPiece KitPart(const FSnazPiece& Kit, const FSnazKitMember& Member)
-    {
-        FIntVector Offset = Member.Offset;
-        SnazGrid::RotateOffset(Offset.X, Offset.Y, Kit.Turn);
-        FSnazPiece Part;
-        Part.Id = Member.Id;
-        Part.Cell = Kit.Cell + Offset;
-        Part.Turn = (Member.Turn + Kit.Turn) % 4;
-        return Part;
-    }
-
-    FString Slot(int64 Revision)
-    {
-        // Keep the previous complete snapshot until a newer save succeeds.
-        return (Revision & 1) ? TEXT("Snazzikopia_Builds_A") : TEXT("Snazzikopia_Builds_B");
-    }
-}
+#include "SnazPawnParts.h"
+#include "SnazSave.h"
 
 ASnazPawn::ASnazPawn()
 {
@@ -93,10 +42,16 @@ void ASnazPawn::SetCity(ASnazCity* InCity, bool bLoadBuilds)
     ClearPieces();
     UndoHistory.Reset();
     RedoHistory.Reset();
+    Belt.Reset();
     Revision = 0;
     bDirty = false;
     bTemporary = !bLoadBuilds;
     City = InCity;
+    Shadow.Reset();
+    Ripple.Reset();
+    Harbour = FBox2D(ForceInit);
+    if (City) for (const FBox2D& Area : City->Land) Harbour += Area;
+    Harbour = Harbour.ExpandBy(900.);
     if (!City || City->Blocks.IsEmpty()) return;
     Selected = City->Blocks[0].Id;
     if (bLoadBuilds) ReadSave(false);
@@ -115,7 +70,11 @@ void ASnazPawn::Tick(float DeltaSeconds)
     Super::Tick(DeltaSeconds);
     // Bounded substeps keep a missed frame from sending the player through a wall.
     const float Dt = FMath::Clamp(DeltaSeconds, 0.f, 0.15f);
-    if (IsValid(City.Get()) && bInputEnabled)
+    if (IsValid(City.Get()) && TickSeat(Dt))
+    {
+        // A chair has her. See the end of this file.
+    }
+    else if (IsValid(City.Get()) && bInputEnabled)
     {
         const int32 Steps = FMath::Max(1, FMath::CeilToInt(Dt * 100.f));
         for (int32 I = 0; I < Steps; ++I) Simulate(Dt / Steps);
@@ -125,6 +84,7 @@ void ASnazPawn::Tick(float DeltaSeconds)
         CancelMove();
     }
     if (City) Drive.Tick(City.Get(),Dt,bDriving);
+    Shade();
     UpdateCamera(Dt, false);
     RefreshTarget();
     if (bDirty)
@@ -132,301 +92,6 @@ void ASnazPawn::Tick(float DeltaSeconds)
         SaveDelay -= DeltaSeconds;
         if (SaveDelay <= 0.f) WriteSave(false);
     }
-}
-
-void ASnazPawn::RotateView(int32 Steps)
-{
-    float& Yaw = bLotView ? LotYaw : DesiredYaw;
-    Yaw = FRotator::NormalizeAxis(Yaw + Steps * 90.f);
-}
-
-void ASnazPawn::Zoom(float WheelDelta)
-{
-    const float Factor = FMath::Pow(.84f, WheelDelta);
-    if (bLotView) LotZoom = FMath::Clamp(LotZoom * Factor, .45f, 1.65f);
-    else DesiredWidth = FMath::Clamp(DesiredWidth * Factor, 850.f, 4800.f);
-}
-
-FVector ASnazPawn::GetCameraLocation() const
-{
-    return Camera->GetComponentLocation();
-}
-
-void ASnazPawn::SetOpening(bool bEnabled)
-{
-    if (bOpening == bEnabled) return;
-    bOpening = bEnabled;
-    // Saved construction may cover the lens or the cast's opening marks.
-    // Only visibility changes, exactly as for the marathon.
-    for (const auto& Pair : Pieces)
-        if (Pair.Value.Root.IsValid()) Pair.Value.Root->SetVisibility(!bEnabled, true);
-    if (bOpening)
-    {
-        IntroTime = 0.f;
-        if (City)
-            if (const auto* Home = City->FindPlace(TEXT("home"))) SetActorLocation(Home->Position);
-        UpdateCamera(0.f, true);
-    }
-    else
-    {
-        Camera->ProjectionMode = ECameraProjectionMode::Orthographic;
-        Camera->SetFieldOfView(90.f);
-        if (!Pieces.IsEmpty()) TeleportToSpot(GetActorLocation());
-        // A direct start during a close-up must not inherit a telephoto lens.
-        if (IntroTime < SnazIntro::Duration) UpdateCamera(0.f,true);
-    }
-}
-
-void ASnazPawn::SetRacing(bool bEnabled)
-{
-    // A creative build can span a whole bridge. Clear the race route without
-    // editing any saved pieces or changing the undo stack.
-    bRacing = bEnabled;
-    for (const auto& Pair : Pieces)
-        if (Pair.Value.Root.IsValid()) Pair.Value.Root->SetVisibility(!bEnabled, true);
-    if (!bEnabled) TeleportToSpot(GetActorLocation());
-}
-
-void ASnazPawn::SetRideView(bool bEnabled)
-{
-    bRideView = bEnabled;
-    Camera->ProjectionMode = bEnabled ? ECameraProjectionMode::Perspective : ECameraProjectionMode::Orthographic;
-    if (!bEnabled) UpdateCamera(0.f,true);
-}
-
-int32 ASnazPawn::CountNear(FVector Center, double Range) const
-{
-    int32 Nearby = 0;
-    for (const auto& Pair : Pieces)
-        if (FVector::DistSquared2D(SnazMotion::Base(Pair.Key), Center) <= Range * Range)
-            ++Nearby;
-    return Nearby;
-}
-
-bool ASnazPawn::InLot(const FSnazPiece& Piece, FIntPoint Min, FIntPoint Max) const
-{
-    if (!City || Piece.Turn < 0 || Piece.Turn > 3) return false;
-    const FSnazBlock* Block = City->FindBlock(Piece.Id);
-    if (!Block) return false;
-    if (Block->Members.IsEmpty()) return SnazMotion::Inside(Piece.Cell, Min, Max);
-    for (const auto& Member : Block->Members)
-        if (!SnazMotion::Inside(SnazMotion::KitPart(Piece, Member).Cell, Min, Max)) return false;
-    return true;
-}
-
-int32 ASnazPawn::CountLot(FIntPoint Min, FIntPoint Max) const
-{
-    int32 Total = 0;
-    for (const auto& Pair : Pieces)
-        if (SnazMotion::Inside(Pair.Key, Min, Max)) ++Total;
-    return Total;
-}
-
-float ASnazPawn::LotFloor(FVector Feet) const
-{
-    // Use the actual tread and slab heights rather than rounding to a full
-    // block. Non-solid decorations never raise the guest off the floor.
-    const double Head = Feet.Z + 202.;
-    double Top = 0.;
-    for (const auto& Pair : Pieces)
-    {
-        const FPlaced& Placed = Pair.Value;
-        if (!Placed.bSolid) continue;
-        for (const FBox& Box : Placed.Bounds)
-        {
-            if (Box.Min.Z >= Head || Box.Max.Z <= Top || Box.Max.Z > SnazGrid::Ceiling) continue;
-            Feet.Z = Box.Max.Z - .5;
-            if (SnazGrid::TouchesPlayer(Feet, SnazMotion::Radius, SnazMotion::Height, Box.Min, Box.Max))
-                Top = Box.Max.Z;
-        }
-    }
-    return static_cast<float>(Top);
-}
-
-void ASnazPawn::SetLotView(bool bEnabled, FVector Center, float Span)
-{
-    if (bEnabled)
-    {
-        if (!bLotView)
-        {
-            LotYaw = 0.f;
-            LotZoom = 1.f;
-        }
-        LotCenter = Center;
-        LotSpan = FMath::Max(Span, 100.f);
-    }
-    bLotView = bEnabled;
-    UpdateCamera(0.f, true);
-}
-
-void ASnazPawn::SetGolfCamera(bool bEnabled, FVector Center)
-{
-    bGolfCamera = bEnabled;
-    GolfCenter = Center;
-    // A player-built wall over the green should neither hide the game nor
-    // disappear from the save. Restore its exact shape after the round.
-    for (const auto& Pair : Pieces)
-    {
-        const FVector Offset = SnazMotion::Base(Pair.Key) - Center;
-        if (Pair.Value.Root.IsValid() && FMath::Abs(Offset.X) < 1000 && FMath::Abs(Offset.Y) < 1300)
-            Pair.Value.Root->SetVisibility(!bEnabled, true);
-    }
-    UpdateCamera(0.f, true);
-}
-
-void ASnazPawn::UpdateCamera(float Dt, bool bSnap)
-{
-    if (bRideView) return;
-    if (bOpening)
-    {
-        const float Previous = IntroTime;
-        IntroTime = FMath::Min(SnazIntro::Duration,IntroTime + FMath::Min(.1f,Dt));
-        if (City && Previous<SnazIntro::ReadAt && IntroTime>=SnazIntro::ReadAt)
-            City->Sound(TEXT("cat"));
-        SnazIntro::Frame(*Camera,Cast<APlayerController>(GetController()),Previous,IntroTime,
-                         Focus,ViewYaw,ViewPitch);
-        return;
-    }
-    if (City && City->FramingAda())
-    {
-        int32 Width=0, Height=0;
-        if (const auto* PC=Cast<APlayerController>(GetController()))
-            PC->GetViewportSize(Width,Height);
-        const float Aspect=Height>0 ? static_cast<float>(Width)/Height : 16.f/9.f;
-        // Leave the lower third for the ticket on widescreen displays.
-        // Use a short eye distance to keep foreground buildings out.
-        const FRotator Angle(-7.,15.,0.);
-        const FVector DogFocus=City->AdaHead()-FVector(0,0,39);
-        Camera->OrthoWidth=FMath::Max(188.f,142.f*Aspect);
-        Camera->SetWorldLocationAndRotation(DogFocus-Angle.Vector()*145.,Angle);
-        bLeavingPortrait=true;
-        return;
-    }
-    if (bLeavingPortrait)
-    {
-        bLeavingPortrait=false;
-        bSnap=true;
-    }
-    if (bGolfCamera)
-    {
-        int32 Width = 0, Height = 0;
-        if (const auto* PC = Cast<APlayerController>(GetController()))
-            PC->GetViewportSize(Width, Height);
-        const float Aspect = Height > 0 ? static_cast<float>(Width) / Height : 16.f / 9.f;
-        Camera->OrthoWidth = FMath::Max(2730.f, 1790.f * Aspect);
-        const FRotator Angle(-64, 0, 0);
-        Camera->SetWorldLocationAndRotation(GolfCenter + FVector(100,0,0) - Angle.Vector() * 5600.0, Angle);
-        return;
-    }
-    FVector DesiredFocus = GetActorLocation() + FVector(0, 0, 95);
-    float YawTarget = DesiredYaw;
-    float WidthTarget = DesiredWidth;
-    float PitchTarget = -37.f;
-    double CameraDistance = 5600.;
-    if (bEnclosed && !bDriving)
-    {
-        WidthTarget=FMath::Max(2050.f,DesiredWidth);
-        CameraDistance=2650.;
-        PitchTarget=-39.f;
-    }
-    else if (bDriving)
-    {
-        // Absorb camera lag at speed without rotating the player's controls.
-        // The normal isometric view stays put as the car spins beneath it.
-        DesiredFocus+=Motion.GetClampedToMaxSize(1450.)*.16;
-        WidthTarget=FMath::Max(1300.f,DesiredWidth)+float(Motion.Size2D()*.23);
-        CameraDistance=2100.;
-    }
-    else if (bLotView)
-    {
-        int32 W = 0, H = 0;
-        if (const auto* PC = Cast<APlayerController>(GetController())) PC->GetViewportSize(W, H);
-        const float Aspect = H > 0 ? static_cast<float>(W) / H : 16.f / 9.f;
-        // North up, west gate to the left. Leave room above and below for
-        // both toolbars, even on a wide display. Keep the regular zoom intact.
-        DesiredFocus = LotCenter + FVector(0, 0, -24);
-        YawTarget = LotYaw;
-        PitchTarget = -50.f;
-        WidthTarget = LotSpan * LotZoom * FMath::Max(2.f, 1.35f * Aspect);
-        CameraDistance = 1.22 * LotSpan;
-    }
-    else if (City && !City->Talking.IsNone())
-    {
-        // Put the actors in the upper two thirds, clear of the dialogue ticket.
-        const auto* Spot = City->FindPlace(City->Talking);
-        if (Spot)
-        {
-            const bool bWide = !Spot->Act.IsEmpty() && Spot->Id != TEXT("bowery");
-            const bool bHome = Spot->Id == TEXT("home");
-            const double Span = FVector::Dist2D(Spot->Position, GetActorLocation());
-            // Keep the near plane inside the opposite storefront. Stages
-            // focus 180 cm beyond Snazzica, so leave space for her head.
-            CameraDistance=bHome?800.:(bWide?355.:220.)+Span*.5;
-            const FVector Offset = bWide ? FVector(180,0,0) : FVector(0,bHome ? 0 : 52,12);
-            DesiredFocus = (Spot->Position + GetActorLocation()) * .5 + Offset;
-            WidthTarget = (bWide ? 1370.f : 736.f) + static_cast<float>(Span);
-            PitchTarget = bWide ? -23.f : -21.f;
-            YawTarget = bHome ? -17.f : -9.f;
-            if (const ASnazController* PC=Cast<ASnazController>(GetController());
-                PC && PC->Screen==TEXT("Battle"))
-            {
-                // Keep the arc of a throw and the top of the hat in view.
-                // The short viewing distance clears the foreground lamps.
-                int32 ScreenW=0,ScreenH=0;
-                PC->GetViewportSize(ScreenW,ScreenH);
-                const float Aspect=ScreenH>0 ? float(ScreenW)/ScreenH : 16.f/9.f;
-                WidthTarget=FMath::Max(765.f,432.f*Aspect);
-                DesiredFocus=(Spot->Position+GetActorLocation())*.5+FVector(0,44,61);
-                CameraDistance=195.;
-            }
-        }
-    }
-    const float Blend = bSnap ? 1.f : 1.f - FMath::Exp(-10.f * Dt);
-    ViewYaw = FRotator::NormalizeAxis(ViewYaw + FMath::FindDeltaAngleDegrees(ViewYaw, YawTarget) * Blend);
-    Focus += (DesiredFocus - Focus) * Blend;
-    Camera->OrthoWidth += (WidthTarget - Camera->OrthoWidth) * Blend;
-    ViewPitch += (PitchTarget - ViewPitch) * Blend;
-    const FRotator Angle(ViewPitch, ViewYaw, 0);
-    if (bLotView)
-    {
-        // Keep foreground towers behind the near plane. Pull the lens back
-        // only as high as needed for builds on the near side of the plot.
-        const FVector Forward = Angle.Vector();
-        CameraDistance = FMath::Max(CameraDistance, FVector::DotProduct(Focus-GetActorLocation(), Forward) + 205.);
-        if (const ASnazController* PC=Cast<ASnazController>(GetController()); PC && PC->Home.Active())
-            CameraDistance=FMath::Max(CameraDistance,FVector::DotProduct(Focus-PC->Home.Feet,Forward)+205.);
-        for (const auto& Pair : Pieces)
-        {
-            FVector Roof = SnazMotion::Base(Pair.Key);
-            if (FMath::Abs(Roof.X-LotCenter.X) > LotSpan*.5 ||
-                FMath::Abs(Roof.Y-LotCenter.Y) > LotSpan*.5) continue;
-            Roof.Z += Pair.Value.Levels * SnazGrid::Rise;
-            CameraDistance = FMath::Max(CameraDistance, FVector::DotProduct(Focus-Roof, Forward) + 770.);
-        }
-    }
-    Camera->SetWorldLocationAndRotation(Focus - Angle.Vector() * CameraDistance, Angle);
-}
-
-bool ASnazPawn::CursorRay(FVector& Origin, FVector& Direction, double& Distance,
-    const FVector2D* ScreenPos) const
-{
-    const APlayerController* PC = Cast<APlayerController>(GetController());
-    if (!ScreenPos && bPadCursor) ScreenPos = &PadCursor;
-    if (!PC || !(ScreenPos ? PC->DeprojectScreenPositionToWorld(ScreenPos->X,ScreenPos->Y,Origin,Direction)
-                              : PC->DeprojectMousePositionToWorld(Origin,Direction)) || Direction.Z >= -1.e-6)
-        return false;
-    Distance = -Origin.Z / Direction.Z;
-    return Distance > 0.0;
-}
-
-FVector ASnazPawn::CursorGround() const
-{
-    FVector Origin, Direction;
-    double Distance;
-    if (CursorRay(Origin, Direction, Distance)) return Origin + Direction * Distance;
-    FVector Here = GetActorLocation();
-    Here.Z = 0.0;
-    return Here;
 }
 
 void ASnazPawn::SetMoveInput(FVector2D RightForward, float Rise, bool bRun)
@@ -440,6 +105,7 @@ void ASnazPawn::SetMoveInput(FVector2D RightForward, float Rise, bool bRun)
 void ASnazPawn::CancelMove()
 {
     bHandbrake = false;
+    Wedged = Rolling = 0.f;
     Drive.Reset();
     Path.Reset();
     MoveInput = FVector2D::ZeroVector;
@@ -453,13 +119,27 @@ void ASnazPawn::CancelMove()
 void ASnazPawn::MoveTo(FVector Feet)
 {
     if (!City || !bInputEnabled || Feet.ContainsNaN()) return;
+    StandUp();
     CancelMove();
+    bHoming = false;
     Waypoint = 0;
     StuckTime = 0.f;
     const FVector Start = GetActorLocation();
     const double Z = Start.Z;
-    const auto Route = SnazGrid::Route({Start.X, Start.Y}, {Feet.X, Feet.Y},
-        [this, Z](double X, double Y) { return !Blocked(FVector(X, Y, Z)); });
+    const auto Near = Company();
+    // Her own floors are one step up. She goes round everything else.
+    const auto Open = [this, Z, &Near, &Start](double X, double Y)
+    {
+        // Already nose to nose with somebody, she may still step back.
+        for (const FVector2D& Friend : Near)
+            if (const double Range = FVector2D::Distance(Friend, FVector2D(X, Y));
+                Range < 66. && Range < FVector2D::Distance(Friend, FVector2D(Start)) - 1.) return false;
+        const FVector At(X, Y, Z);
+        if (!Barred(At)) return true;
+        return !bFlying && !bDriving && City->IsLand(At) && !City->IsBlocked(At, SnazMotion::Radius, SnazMotion::Height) &&
+            !Barred(At + FVector(0, 0, SnazMotion::StepHeight));
+    };
+    const auto Route = SnazGrid::Route({Start.X, Start.Y}, {Feet.X, Feet.Y}, Open);
     for (const SnazGrid::Point& P : Route) Path.Emplace(P.X, P.Y, Z);
     if (Path.IsEmpty()) City->Notify(TEXT("Try a little closer, or fly over."));
 }
@@ -467,6 +147,7 @@ void ASnazPawn::MoveTo(FVector Feet)
 void ASnazPawn::TeleportToSpot(FVector Feet)
 {
     if (Feet.ContainsNaN()) return;
+    bSitting = Seat.bRising = false;
     Feet.Z = FMath::Clamp(Feet.Z, 0.0, static_cast<double>(SnazGrid::Ceiling));
     if (City && Blocked(Feet))
     {
@@ -500,7 +181,7 @@ void ASnazPawn::TeleportToSpot(FVector Feet)
     }
     CancelMove();
     Motion = FVector::ZeroVector;
-    bFlying = false;
+    bFlying = bHoming = false;
     bGrounded = Feet.Z <= 0.0 || (City && Blocked(Feet - FVector(0, 0, 1)));
     Coyote = bGrounded ? 0.1f : 0.f;
     SetActorLocation(Feet);
@@ -515,7 +196,16 @@ void ASnazPawn::Jump()
 void ASnazPawn::ToggleFlight()
 {
     if (!City || !bInputEnabled) return;
+    StandUp();
     CancelMove();
+    if (bFlying && !City->IsLand(GetActorLocation()) && FindShore())
+    {
+        if (!bHoming) City->Notify(TEXT("The river is no place to land. Back to shore."));
+        bHoming = true;
+        HomingStuck = 0.f;
+        return;
+    }
+    bHoming = false;
     bFlying = !bFlying;
     Motion.Z = 0.0;
     bGrounded = false;
@@ -527,7 +217,8 @@ void ASnazPawn::ToggleFlight()
         SetActorLocation(Feet);
     }
     City->Sound(TEXT("flight"));
-    City->Notify(bFlying ? TEXT("Flying  ·  Space up, Ctrl down") : TEXT("Back to walking"));
+    const auto* PC = Cast<ASnazController>(GetController());
+    City->Notify(!bFlying ? TEXT("Back to walking") : PC && PC->bGamepad ? TEXT("Flying  ·  A up, B down") : TEXT("Flying  ·  Space up, Ctrl down"));
 }
 
 bool ASnazPawn::Blocked(FVector Feet) const
@@ -546,6 +237,42 @@ bool ASnazPawn::Blocked(FVector Feet) const
     return !bRacing && !bGolfCamera && StreetBlocked(Feet, Clearance, SnazMotion::Height);
 }
 
+bool ASnazPawn::Barred(FVector Feet) const
+{
+    if (!bFlying || City->IsLand(Feet)) return Blocked(Feet);
+    return Feet.Z < 0.0 || Feet.Z > SnazGrid::Ceiling || !Harbour.IsInside(FVector2D(Feet)) ||
+        City->IsBlocked(Feet, SnazMotion::Radius, SnazMotion::Height);
+}
+
+TArray<FVector2D, TInlineAllocator<8>> ASnazPawn::Company() const
+{
+    TArray<FVector2D, TInlineAllocator<8>> Result;
+    if (bFlying || bDriving || bRacing || bGolfCamera || !City->Talking.IsNone()) return Result;
+    for (const auto& Rig : City->Rigs)
+        if (Rig.Base && Rig.Anchor.Z < 30. && FSnazBattle::IsFriend(Rig.Stop))
+            Result.Add(FVector2D(Rig.Base->GetComponentLocation()));
+    if (FVector Rob; RobAt(Rob)) Result.Add(FVector2D(Rob));
+    return Result;
+}
+
+// Walking straight at a stall would stop her dead. Go round it instead, and
+// round a corner of her own walls when she nearly cleared it.
+FVector ASnazPawn::Around(FVector Feet, FVector Way, float Dt)
+{
+    if (!bFlying && !bGrounded) return Way;
+    const auto Shut = [&](double X, double Y)
+    {
+        const FVector Spot(X, Y, Feet.Z);
+        return Barred(Spot) && (bFlying || Barred(Spot + FVector(0, 0, SnazMotion::StepHeight)));
+    };
+    const FVector Front = Feet + (FMath::Abs(Way.X) >= FMath::Abs(Way.Y) ?
+        FVector(FMath::Sign(Way.X), 0, 0) : FVector(0, FMath::Sign(Way.Y), 0)) * SnazStride::Feeler;
+    const bool bTown = City->IsBlocked(Front, SnazMotion::Radius, SnazMotion::Height);
+    const auto Turned = SnazStride::Round({Feet.X, Feet.Y}, {Way.X, Way.Y}, Dt,
+        bFlying ? 120. : bTown ? 260. : 34., Detour, Shut);
+    return FVector(Turned.X, Turned.Y, 0);
+}
+
 bool ASnazPawn::StreetBlocked(FVector Feet, float Radius, float Height) const
 {
     if (Pieces.IsEmpty()) return false;
@@ -559,6 +286,14 @@ bool ASnazPawn::StreetBlocked(FVector Feet, float Radius, float Height) const
     {
         const FPlaced* Placed = Pieces.Find(FIntVector(X, Y, Z));
         if (!Placed || !Placed->bSolid) continue;
+        // A front door lets people and pets in, and so does the fanlight on top of it.
+        static const FName Door(TEXT("stoopdoor")), Fanlight(TEXT("fanlight"));
+        if (Radius < 50.f && Placed->Data.Id == Door) continue;
+        if (Radius < 50.f && Placed->Data.Id == Fanlight)
+        {
+            const FPlaced* Below = Pieces.Find(FIntVector(X, Y, Z - 2));
+            if (Below && Below->Data.Id == Door) continue;
+        }
         for (const FBox& Box : Placed->Bounds)
             if (SnazGrid::TouchesPlayer(Feet, Clearance, Height, Box.Min, Box.Max))
                 return true;
@@ -569,7 +304,7 @@ bool ASnazPawn::StreetBlocked(FVector Feet, float Radius, float Height) const
 bool ASnazPawn::StepVertical(FVector& Feet, double Delta) const
 {
     const FVector Travel(0, 0, Delta);
-    if (!Blocked(Feet + Travel))
+    if (!Barred(Feet + Travel))
     {
         Feet += Travel;
         return true;
@@ -580,7 +315,7 @@ bool ASnazPawn::StepVertical(FVector& Feet, double Delta) const
     for (int32 I = 0; I < 12; ++I)
     {
         const double Mid = (Low + High) * 0.5;
-        if (Blocked(Feet + Travel * Mid)) High = Mid;
+        if (Barred(Feet + Travel * Mid)) High = Mid;
         else Low = Mid;
     }
     Feet += Travel * Low;
@@ -590,14 +325,14 @@ bool ASnazPawn::StepVertical(FVector& Feet, double Delta) const
 void ASnazPawn::StepSideways(FVector& Feet, FVector Delta) const
 {
     if (Delta.IsNearlyZero()) return;
-    if (!Blocked(Feet + Delta))
+    if (!Barred(Feet + Delta))
     {
         Feet += Delta;
         return;
     }
     if (bFlying || bDriving || !bGrounded) return;
     FVector Raised = Feet + FVector(0, 0, SnazMotion::StepHeight);
-    if (Blocked(Raised) || Blocked(Raised + Delta)) return;
+    if (Barred(Raised) || Barred(Raised + Delta)) return;
     Raised += Delta;
     StepVertical(Raised, -SnazMotion::StepHeight);
     Feet = Raised;
@@ -605,6 +340,16 @@ void ASnazPawn::StepSideways(FVector& Feet, FVector Delta) const
 
 void ASnazPawn::Simulate(float Dt)
 {
+    if (bHoming)
+    {
+        // Any key of hers takes over again.
+        if (bFlying && MoveInput.IsNearlyZero() && VerticalInput <= 0.f)
+        {
+            GlideHome(Dt);
+            return;
+        }
+        bHoming = false;
+    }
     FVector Feet = GetActorLocation();
     const FVector Previous = Feet;
     const FVector Forward = FRotator(0, ViewYaw, 0).Vector();
@@ -620,16 +365,29 @@ void ASnazPawn::Simulate(float Dt)
         Direction = Stride > 0 && Offset.SizeSquared() <= Stride*Stride
             ? Offset / Stride : Offset.GetSafeNormal();
     }
+    // Only her own keys make her slip. A clicked path still ends on its point.
+    const bool bIce = !bFollowing && !bDriving && bGrounded && City->OnIce(Feet);
+    if (!bFollowing && !bDriving && !MoveInput.IsNearlyZero()) Direction = Around(Feet, Direction, Dt);
     if (bDriving)
     {
         const FRotator Before=GetActorRotation();
-        const double Yaw=Drive.Step(Dt,Direction,MoveInput,bRunning,bHandbrake,bFollowing,Before.Yaw,Motion);
-        SetActorRotation(FRotator(0,Yaw,0));
-        if (bEnclosed && Blocked(Feet)) SetActorRotation(Before);
+        if (bFollowing || !RollOut(Dt,Feet,Direction))
+        {
+            const double Yaw=Drive.Step(Dt,Direction,MoveInput,bRunning,bHandbrake,bFollowing,Before.Yaw,Motion);
+            SetActorRotation(FRotator(0,Yaw,0));
+            if (bEnclosed && Blocked(Feet)) SetActorRotation(Before);
+        }
     }
     else
     {
-        const double Blend = bFollowing ? 1.0 : 1.0 - FMath::Exp(-22.0 * Dt);
+        // Turning on her heel at a run throws up a little snow.
+        if (bRunning && bGrounded && !bIce && PuffRest <= 0.f && Motion.SizeSquared2D() > FMath::Square(560.) &&
+            FVector::DotProduct(Motion.GetSafeNormal2D(), Direction) < .1 && !Direction.IsNearlyZero() && City->Soft(Feet))
+        {
+            PuffRest = .28f;
+            Drive.Puff(*City, Feet, Motion.GetSafeNormal2D(), 3);
+        }
+        const double Blend = bFollowing ? 1.0 : SnazStride::Grip(bIce, !Direction.IsNearlyZero(), Dt, Motion.Size2D());
         Motion.X += (Direction.X * Speed - Motion.X) * Blend;
         Motion.Y += (Direction.Y * Speed - Motion.Y) * Blend;
     }
@@ -652,11 +410,27 @@ void ASnazPawn::Simulate(float Dt)
         Motion.Z = bGrounded ? 0.0 : FMath::Max(Motion.Z - SnazMotion::Gravity * Dt, -1500.0);
     }
     JumpBuffer = FMath::Max(0.f, JumpBuffer - Dt);
+    PuffRest = FMath::Max(0.f, PuffRest - Dt);
+    EdgeNote = FMath::Max(0.f, EdgeNote - Dt);
     StepSideways(Feet, FVector(Motion.X * Dt, 0, 0));
     StepSideways(Feet, FVector(0, Motion.Y * Dt, 0));
+    // Nobody walks through a friend. She slips past his elbow.
+    if (!Direction.IsNearlyZero())
+        for (const FVector2D& Friend : Company())
+        {
+            const FVector2D Away = FVector2D(Feet) - Friend;
+            const double Range = Away.Size();
+            if (Range < 62. && Range > 1.) StepSideways(Feet, FVector(Away / Range * FMath::Min(62. - Range, 900. * Dt), 0));
+        }
     if (Motion.Z != 0.0 && !StepVertical(Feet, Motion.Z * Dt))
     {
         bGrounded = !bFlying && Motion.Z < 0.0;
+        // Coming down from a jump, she lands in a puff of snow.
+        if (bGrounded && !bDriving && Motion.Z < -600.0 && PuffRest <= 0.f && Feet.Z < 5. && City->Soft(Feet))
+        {
+            PuffRest = .2f;
+            Drive.Puff(*City, Feet, FVector::ZeroVector, 7);
+        }
         Motion.Z = 0.0;
     }
     if (bDriving) Drive.Resolve(Dt,Previous,Feet,Motion,bGrounded);
@@ -664,7 +438,22 @@ void ASnazPawn::Simulate(float Dt)
 
     if (bFollowing && FVector::DistSquared2D(Feet, Path[Waypoint]) < 1.) ++Waypoint;
     const FVector Travel = Feet - Previous;
-    bMoving = Travel.SizeSquared2D() > 1.e-5;
+    if (bDriving && bEnclosed && !Direction.IsNearlyZero() && !bHandbrake && Travel.Size2D() < 25. * Dt) Wedged += Dt;
+    else if (Rolling <= 0.f) Wedged = 0.f;
+    if (bIce)
+    {
+        // Whatever stops her on the ice takes her speed as well.
+        if (FMath::Abs(Travel.X) < .2 * FMath::Abs(Motion.X * Dt)) Motion.X = 0.;
+        if (FMath::Abs(Travel.Y) < .2 * FMath::Abs(Motion.Y * Dt)) Motion.Y = 0.;
+    }
+    if (bFlying && EdgeNote <= 0.f && !Direction.IsNearlyZero() &&
+        !Harbour.IsInside(FVector2D(Feet + Direction.GetSafeNormal2D() * 20.)))
+    {
+        EdgeNote = 12.f;
+        City->Notify(TEXT("Nothing out there but water and New Jersey."));
+    }
+    // Gliding with her feet still is not walking.
+    bMoving = Travel.SizeSquared2D() > 1.e-5 && !(bIce && Direction.IsNearlyZero());
     if (bMoving && !bDriving)
     {
         const double Yaw = GetActorRotation().Yaw;
@@ -673,6 +462,14 @@ void ASnazPawn::Simulate(float Dt)
         if (bGrounded)
         {
             StepDistance += Travel.Size2D();
+            PrintDistance += Travel.Size2D();
+            if (bIce) PrintDistance = StepDistance = 0.0;
+            if (PrintDistance > 74.0)
+            {
+                PrintDistance = 0.0;
+                bLeftFoot = !bLeftFoot;
+                City->Stamp(ETrack::Boot, Feet, Travel.Rotation().Yaw, bLeftFoot);
+            }
             if (StepDistance > 148.0)
             {
                 StepDistance = 0.0;
@@ -684,409 +481,267 @@ void ASnazPawn::Simulate(float Dt)
     if (bFollowing && (StuckTime > 0.16f || !Path.IsValidIndex(Waypoint))) CancelMove();
 }
 
-void ASnazPawn::SetBuilding(bool bEnabled)
+bool ASnazPawn::RollOut(float Dt, FVector& Feet, FVector Direction)
 {
-    bBuilding = bEnabled;
-    CancelMove();
-    RefreshTarget();
-}
-
-void ASnazPawn::Select(FName Id)
-{
-    if (!City || !City->FindBlock(Id)) return;
-    Selected = Id;
-    SetBuilding(true);
-    City->Sound(TEXT("select"));
-}
-
-void ASnazPawn::RotateBlock()
-{
-    if (!City || !bBuilding) return;
-    QuarterTurns = (QuarterTurns + 1) % 4;
-    City->Sound(TEXT("rotate"));
-    RefreshTarget();
-}
-
-void ASnazPawn::ClearGhost()
-{
-    if (IsValid(City.Get()) && IsValid(Ghost.Get())) City->RemoveBlock(Ghost.Get());
-    Ghost = nullptr;
-}
-
-bool ASnazPawn::TraceTarget(const FVector2D* ScreenPos, FSnazPiece& Candidate,
-    FIntVector& EraseAt, bool& bHit) const
-{
-    bHit = false;
-    EraseAt = Candidate.Cell = FIntVector::ZeroValue;
-    if (!IsValid(City.Get()) || Candidate.Turn < 0 || Candidate.Turn > 3) return false;
-    const FSnazBlock* Block = City->FindBlock(Candidate.Id);
-    FVector Origin, Direction;
-    double Distance;
-    if (!Block || !CursorRay(Origin, Direction, Distance, ScreenPos)) return false;
-
-    const FVector Ground = Origin + Direction * Distance;
-    Candidate.Cell = FIntVector(SnazGrid::Snap(Ground.X), SnazGrid::Snap(Ground.Y), 0);
-    int Axis = 2;
-    int Side = 1;
-    for (const auto& Pair : Pieces)
+    if (!bEnclosed || Direction.IsNearlyZero() || bHandbrake) { Rolling = Wedged = 0.f; return false; }
+    const double Yaw = GetActorRotation().Yaw;
+    const FVector Nose = FRotator(0, Yaw, 0).Vector();
+    if (Rolling <= 0.f)
     {
-        const FPlaced& Placed = Pair.Value;
-        for (const FBox& Box : Placed.Bounds)
+        // Pushing straight at a wall is not being stuck.
+        if (Wedged < .3f || FMath::Abs(FMath::FindDeltaAngleDegrees(Yaw, Direction.Rotation().Yaw)) < 25.) return false;
+        // Towards where she steers if that is free, backwards if not.
+        const double Wish = FVector::DotProduct(Direction, Nose) > .3 ? 1. : -1.;
+        RollSide = !Blocked(Feet + Nose * Wish * 14.) ? Wish : !Blocked(Feet - Nose * Wish * 14.) ? -Wish : 0.;
+        if (RollSide == 0.)
         {
-            if (SnazGrid::RayBox(Origin, Direction, Box.Min, Box.Max, Distance, Axis, Side))
+            if (Wedged < .9f) return false;
+            // Boxed in at both ends. The nearest place that fits will do.
+            for (int32 Ring = 1; Ring <= 9; ++Ring) for (int32 I = 0; I < 12; ++I)
             {
-                bHit = true;
-                EraseAt = Pair.Key;
+                const FVector Spot = Feet + FRotator(0, Yaw + I * 30., 0).Vector() * (Ring * 20.);
+                if (Blocked(Spot)) continue;
+                Feet = Spot;
+                Wedged = 0.f;
+                return true;
             }
+            return false;
         }
+        Rolling = 1.4f;
     }
-    if (bHit)
+    Rolling = FMath::Max(0.f, Rolling - Dt);
+    // As soon as the nose can swing round, the car drives like any other.
+    const double Error = FMath::FindDeltaAngleDegrees(Yaw, Direction.Rotation().Yaw);
+    bool bRoom = Rolling < 1.2f;
+    for (double Turn = 12.; Turn <= FMath::Min(48., FMath::Abs(Error)) && bRoom; Turn += 12.)
     {
-        Candidate.Cell = EraseAt;
-        if (Axis == 0) Candidate.Cell.X += Side;
-        else if (Axis == 1) Candidate.Cell.Y += Side;
-        else if (Side > 0) Candidate.Cell.Z += Pieces.FindChecked(EraseAt).Levels;
-        else Candidate.Cell.Z -= SnazMotion::Levels(*Block);
+        SetActorRotation(FRotator(0, Yaw + FMath::Sign(Error) * Turn, 0));
+        bRoom = !Blocked(Feet);
     }
+    SetActorRotation(FRotator(0, Yaw, 0));
+    if (bRoom || Blocked(Feet + Nose * RollSide * 4.)) Rolling = 0.f;
+    if (Rolling <= 0.f) { Wedged = 0.f; return false; }
+    Motion.X = Nose.X * RollSide * 240.;
+    Motion.Y = Nose.Y * RollSide * 240.;
     return true;
 }
 
-bool ASnazPawn::GuestTarget(FVector2D ScreenPos, FName PieceId, int32 Turn,
-    FIntVector& Cell, FIntVector& EraseAt, bool& bPlaceOK, bool& bEraseOK) const
+bool ASnazPawn::FindShore()
 {
-    FSnazPiece Candidate;
-    Candidate.Id = PieceId;
-    Candidate.Turn = Turn;
-    const bool bValid = TraceTarget(&ScreenPos, Candidate, EraseAt, bEraseOK);
-    Cell = Candidate.Cell;
-    bPlaceOK = bValid && ResolvePlacement(Candidate, nullptr);
-    return bValid;
+    struct FArea { double X0, Y0, X1, Y1; };
+    TArray<FArea> Areas;
+    // The bridges are land too, and the nearest railing would do, but a pier
+    // or a street is a kinder place to arrive.
+    for (const FBox2D& Area : City->Land)
+        Areas.Add({Area.Min.X, Area.Min.Y, Area.Max.X, Area.Max.Y});
+    const FVector Feet = GetActorLocation();
+    SnazStride::Way Spot;
+    if (!SnazStride::Shore({Feet.X, Feet.Y}, Areas.GetData(), Areas.Num(), 110., Spot,
+        [this](double X, double Y) { return Blocked(FVector(X, Y, 0)); })) return false;
+    Shore = FVector(Spot.X, Spot.Y, 0.);
+    return true;
 }
 
-void ASnazPawn::RefreshTarget()
+void ASnazPawn::GlideHome(float Dt)
 {
-    bCanPlace = bCanErase = false;
-    FSnazPiece Candidate;
-    Candidate.Id = Selected;
-    Candidate.Turn = QuarterTurns;
-    if (bOverHUD || !bBuilding || !bInputEnabled ||
-        !TraceTarget(nullptr, Candidate, EraseCell, bCanErase))
+    FVector Feet = GetActorLocation();
+    const FVector Previous = Feet, Way(Shore.X - Feet.X, Shore.Y - Feet.Y, 0.);
+    const double Range = Way.Size();
+    const double Speed = FMath::Clamp(Range * 3.2, 260., 1250.);
+    const FVector Want = Way.GetSafeNormal() * FMath::Min(Speed, Range / FMath::Max(Dt, .001f));
+    const double Blend = 1. - FMath::Exp(-7. * Dt);
+    Motion.X += (Want.X - Motion.X) * Blend;
+    Motion.Y += (Want.Y - Motion.Y) * Blend;
+    // Lose height on the way in, and climb over whatever stands there.
+    const double Low = 40. + FMath::Min(Range * .35, 700.);
+    Motion.Z = HomingStuck > .12f ? 900. : FMath::Clamp((Low - Feet.Z) * 2.4, -900., 260.);
+    StepSideways(Feet, FVector(Motion.X * Dt, 0, 0));
+    StepSideways(Feet, FVector(0, Motion.Y * Dt, 0));
+    StepVertical(Feet, Motion.Z * Dt);
+    SetActorLocation(Feet);
+    const FVector Travel = Feet - Previous;
+    HomingStuck = Range > 60. && Travel.Size2D() < .25 * Speed * Dt ? HomingStuck + Dt : FMath::Max(0.f, HomingStuck - 2.f * Dt);
+    bGrounded = false;
+    bMoving = Travel.SizeSquared2D() > 1.e-5;
+    if (Range > 40.)
     {
-        ClearGhost();
-        return;
+        const double Yaw = GetActorRotation().Yaw;
+        SetActorRotation(FRotator(0, Yaw + FMath::FindDeltaAngleDegrees(Yaw, Way.Rotation().Yaw) * (1. - FMath::Exp(-10. * Dt)), 0));
     }
-    PlaceCell = Candidate.Cell;
-    if (bErasePreview)
+    if (Range < 26. && City->IsLand(Feet))
     {
-        // Keep the ray hit for the eraser without obscuring it with a new piece.
-        Target = SnazMotion::Base(bCanErase ? EraseCell : PlaceCell);
-        ClearGhost();
-        return;
+        // Feet down. Gravity does the last few centimetres.
+        bHoming = bFlying = false;
+        CancelMove();
+        City->Sound(TEXT("flight"));
     }
-    Target = SnazMotion::Base(PlaceCell);
-    bCanPlace = ResolvePlacement(Candidate, nullptr);
-    if (!bCanPlace)
-    {
-        ClearGhost();
-        return;
-    }
-    if (!Ghost || Preview.Id != Selected || Preview.Turn != QuarterTurns)
-    {
-        ClearGhost();
-        Ghost = City->MakeBlock(Selected, Target, QuarterTurns, true);
-    }
-    else if (Preview.Cell != PlaceCell)
-    {
-        Ghost->SetWorldLocation(Target);
-    }
-    Preview = Candidate;
 }
 
-bool ASnazPawn::ResolvePlacement(const FSnazPiece& Candidate, FEdit* Result) const
+void ASnazPawn::Shade()
 {
-    const auto* Block = City->FindBlock(Candidate.Id);
-    if (!Block) return false;
-    if (Block->Members.IsEmpty())
+    const bool bShow = bFlying && IsValid(City.Get()) && !bOpening && !bRideView;
+    if (!bShow)
     {
-        if (!ValidPiece(Candidate, true) || !FreeCell(Candidate)) return false;
-        if (Result) Result->Pieces.Add(Candidate);
+        for (const auto& Spot : {Shadow, Ripple}) if (Spot.IsValid() && Spot->IsVisible()) Spot->SetVisibility(false);
+        return;
+    }
+    const bool bWater = !City->IsLand(GetActorLocation());
+    TWeakObjectPtr<USceneComponent>& Spot = bWater ? Ripple : Shadow;
+    if (const auto& Other = bWater ? Shadow : Ripple; Other.IsValid() && Other->IsVisible()) Other->SetVisibility(false);
+    if (!Spot.IsValid())
+    {
+        // Printed dots, dense in the middle and thin at the rim, so that it
+        // looks soft on snow and streets without a transparent layer.
+        TArray<FSnazPart> Dots;
+        for (int32 Row = -7; Row <= 7; ++Row) for (int32 I = -7; I <= 7; ++I)
+        {
+            const FVector At(Row * 9.6, (I + (Row & 1) * .5) * 11., 0.);
+            const double Out = At.Size2D() / 74.;
+            if (Out > 1. || (bWater && Out < .5)) continue;
+            const double Wide = bWater ? 3. + 6. * FMath::Max(0., 1. - 5. * FMath::Abs(Out - .8))
+                : 11.4 * FMath::Sqrt(1. - Out * Out * .86) - 1.;
+            Dots.Emplace(At, FVector(Wide, Wide, 1.), bWater ? FColor(128, 184, 220) : FColor(60, 70, 118));
+            Dots.Last().Rotation = FQuat(FVector::UpVector, UE_DOUBLE_PI * .25);
+        }
+        Spot = City->Prop(Dots, FVector::ZeroVector);
+        if (auto* Mesh = Cast<UPrimitiveComponent>(Spot.Get())) Mesh->SetCastShadow(false);
+    }
+    const FVector Feet = GetActorLocation();
+    const auto Solid = [&](double Z)
+    {
+        const FVector At(Feet.X, Feet.Y, Z);
+        return City->IsBlocked(At, 10.f, 8.f) || StreetBlocked(At, 10.f, 8.f);
+    };
+    double High = Feet.Z, Low = bWater ? -100. : 0.;
+    for (double Z = High - 24.; Z > 0.; Z -= 24.)
+    {
+        if (!Solid(Z)) { High = Z; continue; }
+        Low = Z;
+        for (int32 I = 0; I < 5; ++I)
+        {
+            const double Middle = (High + Low) * .5;
+            (Solid(Middle) ? Low : High) = Middle;
+        }
+        Low = High;
+        break;
+    }
+    // A little smaller from high up, never gone.
+    const double Size = FMath::GetMappedRangeValueClamped(FVector2D(100., 1800.), FVector2D(1., .72), Feet.Z - Low);
+    Spot->SetWorldLocationAndRotation(FVector(Feet.X, Feet.Y, Low + 2.6), FRotator::ZeroRotator);
+    Spot->SetWorldScale3D(FVector(Size, Size, 1.));
+    if (!Spot->IsVisible()) Spot->SetVisibility(true);
+}
+
+// Middle is the middle of the cushion's top, and Yaw is where she looks. Her
+// origin goes right there, and SnazActing.cpp lowers the figure to match.
+bool ASnazPawn::SitAt(FVector Middle, double Yaw)
+{
+    if (!City || bDriving || bFlying || bRacing || bGolfCamera || bRideView || bOpening ||
+        Middle.ContainsNaN() || FVector::DistSquared(Middle, GetActorLocation()) > FMath::Square(420.)) return false;
+    // From one cushion to the next, the way out is still where she came in.
+    const FVector Entry = bSitting ? Seat.Entry : GetActorLocation();
+    CancelMove();
+    Motion = FVector::ZeroVector;
+    Seat = FSeat();
+    Seat.Entry = Entry;
+    Seat.From = GetActorLocation();
+    Seat.FromYaw = GetActorRotation().Yaw;
+    Seat.Yaw = Yaw;
+    Seat.To = Middle;
+    Seat.bHeld = StreetBlocked(Middle - FVector(0, 0, 14), 12.f, 8.f);
+    bSitting = true;
+    bGrounded = true;
+    return true;
+}
+
+// The nearest free floor beside the seat, on the side she wants to go. Never
+// through a wall: a body carried there above the armrests has to fit as well.
+bool ASnazPawn::WayOut(FVector Way, FVector& Feet) const
+{
+    const FVector Middle(Seat.To.X, Seat.To.Y, Seat.Entry.Z);
+    const FVector Wish = Way.IsNearlyZero() ? FRotator(0, Seat.Yaw, 0).Vector() : Way.GetSafeNormal2D();
+    double Best = 1.e9;
+    for (int32 I = 0; I < 16; ++I)
+    {
+        const FVector Side = FRotator(0, I * 22.5, 0).Vector();
+        // Clear of the seat first, so that undo can bring it back.
+        for (const double Range : {82., 104., 130., 64.})
+        {
+            FVector Spot = Middle + Side * Range;
+            if (Blocked(Spot)) Spot.Z += SnazMotion::StepHeight;
+            if (Blocked(Spot)) continue;
+            bool bClear = true;
+            for (double Along = 0.; Along <= Range && bClear; Along += 16.)
+                bClear = !Blocked(FVector(Middle.X, Middle.Y, Spot.Z + 101.) + Side * Along);
+            const double Score = Range + 150. * (1. - FVector::DotProduct(Side, Wish)) + (bClear ? 0. : 1000.);
+            if (Score < Best)
+            {
+                Best = Score;
+                Feet = Spot;
+            }
+            break;
+        }
+    }
+    // The way she came in needs no proof, only that it is still free.
+    if (Best > 900. && !Blocked(Seat.Entry))
+    {
+        Feet = Seat.Entry;
         return true;
     }
-    // Validate every destination before committing a single undoable edit.
-    for (const auto& Member : Block->Members)
+    return Best < 1.e8;
+}
+
+void ASnazPawn::StandUp()
+{
+    if (!bSitting) return;
+    bSitting = Seat.bRising = false;
+    Motion = FVector::ZeroVector;
+    FVector Feet = Seat.Entry;
+    if (!WayOut(FVector::ZeroVector, Feet))
     {
-        const FSnazPiece Part = SnazMotion::KitPart(Candidate, Member);
-        if (!ValidPiece(Part, true) || !FreeCell(Part)) return false;
-        if (Result) Result->Pieces.Add(Part);
-    }
-    return true;
-}
-
-bool ASnazPawn::ValidPiece(const FSnazPiece& Piece, bool bCheckPlayer) const
-{
-    const FSnazBlock* Block = City->FindBlock(Piece.Id);
-    const FIntVector& Cell = Piece.Cell;
-    // Validate addresses before multiplication, including imported save data.
-    if (!Block || !Block->Members.IsEmpty() || Piece.Turn < 0 || Piece.Turn > 3 ||
-        Cell.X < -10000 || Cell.X > 10000 || Cell.Y < -10000 || Cell.Y > 10000 ||
-        Cell.Z < 0 || Cell.Z > SnazGrid::Ceiling / SnazGrid::Rise - SnazMotion::Levels(*Block))
-        return false;
-
-    const FVector Base = SnazMotion::Base(Cell);
-    if (!City->IsLand(Base)) return false;
-    if (City->IsBlocked(Base + FVector(0, 0, .5), 49.f, Block->Height - 1.f) &&
-        (bCheckPlayer || !SnazMotion::LegacyWaterfront(Cell, SnazMotion::Levels(*Block)))) return false;
-    if (bCheckPlayer && bLotView)
-    {
-        const ASnazController* PC=Cast<ASnazController>(GetController());
-        if (PC && PC->Home.Active() && SnazGrid::TouchesPlayer(PC->Home.Feet, SnazMotion::Radius, 202.,
-            Base - FVector(50, 50, 0), Base + FVector(50, 50, Block->Height))) return false;
-    }
-    if (bCheckPlayer && SnazGrid::TouchesPlayer(GetActorLocation(), SnazMotion::Radius, SnazMotion::Height,
-        Base - FVector(50, 50, 0), Base + FVector(50, 50, Block->Height))) return false;
-    return true;
-}
-
-bool ASnazPawn::FreeCell(const FSnazPiece& Piece) const
-{
-    const FIntVector& Cell = Piece.Cell;
-    if (Pieces.Contains(Cell)) return false;
-    const FPlaced* Below = Pieces.Find(Cell - FIntVector(0, 0, 1));
-    if (Below && Below->Levels > 1) return false;
-    return SnazMotion::Levels(*City->FindBlock(Piece.Id)) == 1 || !Pieces.Contains(Cell + FIntVector(0, 0, 1));
-}
-
-void ASnazPawn::SpawnPiece(const FSnazPiece& Piece)
-{
-    const FSnazBlock& Block = *City->FindBlock(Piece.Id);
-    const FVector Base = SnazMotion::Base(Piece.Cell);
-    const FRotator Orientation(0, Piece.Turn * 90, 0);
-    FPlaced& Placed = Pieces.Add(Piece.Cell);
-    Placed.Data = Piece;
-    Placed.Levels = SnazMotion::Levels(Block);
-    Placed.bSolid = Block.bSolid;
-    Placed.Root = City->MakeBlock(Piece.Id, Base, Piece.Turn);
-    Placed.Bounds.Reserve(Block.Parts.Num());
-    for (const FSnazPart& Part : Block.Parts)
-    {
-        const FVector Center = Base + Orientation.RotateVector(Part.Center);
-        FVector Half = Part.Size * 0.5;
-        if (Piece.Turn & 1) Swap(Half.X, Half.Y);
-        Placed.Bounds.Emplace(Center - Half, Center + Half);
-    }
-    Count = Pieces.Num();
-}
-
-void ASnazPawn::DestroyPiece(const FIntVector& Cell)
-{
-    if (const FPlaced* Piece = Pieces.Find(Cell))
-    {
-        if (Piece->Root.IsValid()) City->RemoveBlock(Piece->Root.Get());
-        Pieces.Remove(Cell);
-    }
-    Count = Pieces.Num();
-}
-
-void ASnazPawn::ClearPieces()
-{
-    if (IsValid(City.Get()))
-        for (const auto& Pair : Pieces)
-            if (Pair.Value.Root.IsValid()) City->RemoveBlock(Pair.Value.Root.Get());
-    Pieces.Reset();
-    Count = 0;
-}
-
-void ASnazPawn::Place()
-{
-    if (!City || !bBuilding || !bInputEnabled) return;
-    RefreshTarget();
-    if (!bCanPlace)
-    {
-        City->Notify(TEXT("Find an open spot on land or on a block."));
+        TeleportToSpot(Seat.Entry);
         return;
     }
-    PlaceAt(Preview);
+    StepVertical(Feet, -SnazMotion::StepHeight);
+    SetActorLocation(Feet);
 }
 
-bool ASnazPawn::PlaceAt(const FSnazPiece& Candidate, bool bPartner)
+// True while a chair has her, so that nothing else moves her.
+bool ASnazPawn::TickSeat(float Dt)
 {
-    if (!City || Candidate.Turn<0 || Candidate.Turn>3) return false;
-    FEdit Edit;
-    Edit.bAdd = true;
-    if (!ResolvePlacement(Candidate, &Edit)) return false;
-    Commit(MoveTemp(Edit));
-    if (bLotView)
-        if (ASnazController* PC=Cast<ASnazController>(GetController()); PC && PC->Home.Active() &&
-            InLot(Candidate,PC->Home.Min(),PC->Home.Max()))
-            PC->Home.Placed(*PC,bPartner,SnazMotion::Base(Candidate.Cell));
-    return true;
-}
-
-void ASnazPawn::Erase()
-{
-    if (!City || !bBuilding || !bInputEnabled) return;
-    RefreshTarget();
-    if (!bCanErase || !GuestErase(EraseCell))
-        City->Notify(TEXT("Point at a block you placed."));
-}
-
-bool ASnazPawn::GuestErase(FIntVector Cell)
-{
-    if (!City) return false;
-    const FPlaced* Piece = Pieces.Find(Cell);
-    if (!Piece) return false;
-    FEdit Edit;
-    Edit.Pieces.Add(Piece->Data);
-    Commit(MoveTemp(Edit));
-    return true;
-}
-
-void ASnazPawn::ResetBuilds()
-{
-    if (!City || Pieces.IsEmpty()) return;
-    FEdit Edit;
-    Edit.Pieces.Reserve(Count);
-    for (const auto& Pair : Pieces) Edit.Pieces.Add(Pair.Value.Data);
-    Commit(MoveTemp(Edit));
-    City->Notify(TEXT("Cleared your blocks. Undo to bring them back."));
-}
-
-void ASnazPawn::Commit(FEdit Edit)
-{
-    RedoHistory.Reset();
-    RedoHistory.Add(MoveTemp(Edit));
-    Redo();
-}
-
-void ASnazPawn::Undo()
-{
-    Rewind(UndoHistory, RedoHistory, true);
-}
-
-void ASnazPawn::Redo()
-{
-    Rewind(RedoHistory, UndoHistory, false);
-}
-
-void ASnazPawn::Rewind(TArray<FEdit>& From, TArray<FEdit>& To, bool bReverse)
-{
-    if (!City || From.IsEmpty()) return;
-    FEdit& Edit = From.Last();
-    const bool bInsert = Edit.bAdd != bReverse;
-    if (bInsert)
+    if (!bSitting && !Seat.bRising) return false;
+    if (bSitting && (bDriving || bRacing || bGolfCamera || bRideView || bOpening || !City->Talking.IsNone() ||
+        (Seat.bHeld && !StreetBlocked(Seat.To + FVector(0, 0, -14), 12.f, 8.f))))
     {
-        // Validate the entire operation before changing the scene. In particular,
-        // undoing a reset must never leave half the original structure behind.
-        for (const FSnazPiece& Piece : Edit.Pieces)
-        {
-            if (!ValidPiece(Piece, true) || !FreeCell(Piece))
-            {
-                City->Notify(TEXT("Step out of the way, then try again."));
-                return;
-            }
-        }
-    }
-    for (const FSnazPiece& Piece : Edit.Pieces)
-    {
-        if (bInsert) SpawnPiece(Piece);
-        else DestroyPiece(Piece.Cell);
-    }
-    To.Add(From.Pop());
-    if (To.Num() > SnazMotion::HistoryLimit) To.RemoveAt(0);
-    bDirty = true;
-    SaveDelay = 1.5f;
-    City->Sound(bInsert ? TEXT("place") : TEXT("erase"));
-    RefreshTarget();
-}
-
-bool ASnazPawn::Save()
-{
-    return WriteSave(true);
-}
-
-void ASnazPawn::SaveIfDirty()
-{
-    if (bDirty) WriteSave(false);
-}
-
-bool ASnazPawn::Load()
-{
-    return ReadSave(true);
-}
-
-bool ASnazPawn::WriteSave(bool bManual)
-{
-    if (bTemporary) return false;
-    USnazBuildSave* Snapshot = Cast<USnazBuildSave>(UGameplayStatics::CreateSaveGameObject(USnazBuildSave::StaticClass()));
-    if (!Snapshot) return false;
-    Snapshot->Revision = Revision + 1;
-    Snapshot->Selected = Selected;
-    Snapshot->QuarterTurns = QuarterTurns;
-    Snapshot->Pieces.Reserve(Count);
-    for (const auto& Pair : Pieces) Snapshot->Pieces.Add(Pair.Value.Data);
-    if (!UGameplayStatics::SaveGameToSlot(Snapshot, SnazMotion::Slot(Snapshot->Revision), 0))
-    {
-        SaveDelay = 30.f;
-        if (IsValid(City.Get())) City->Notify(TEXT("Couldn't save. Check your free disk space."));
+        // Somebody spoke to her, or took the chair away.
+        StandUp();
         return false;
     }
-    Revision = Snapshot->Revision;
-    bDirty = false;
-    if (bManual && City) City->Notify(TEXT("Your blocks are saved."));
-    return true;
-}
-
-bool ASnazPawn::ValidSave(const USnazBuildSave* Snapshot) const
-{
-    if (!Snapshot || Snapshot->Version != 1 || Snapshot->Revision < 1 ||
-        Snapshot->Revision >= MAX_int64 - 1 || Snapshot->QuarterTurns < 0 || Snapshot->QuarterTurns > 3)
-        return false;
-    TSet<FIntVector> Occupied;
-    for (const FSnazPiece& Piece : Snapshot->Pieces)
+    if (bSitting && bInputEnabled && (!MoveInput.IsNearlyZero() || VerticalInput > 0.f || JumpBuffer > 0.f))
     {
-        if (!ValidPiece(Piece, false)) return false;
-        const int32 Levels = SnazMotion::Levels(*City->FindBlock(Piece.Id));
-        for (int32 Level = 0; Level < Levels; ++Level)
-        {
-            const FIntVector Cell = Piece.Cell + FIntVector(0, 0, Level);
-            if (Occupied.Contains(Cell)) return false;
-            Occupied.Add(Cell);
-        }
+        const FVector Forward = FRotator(0, ViewYaw, 0).Vector();
+        const FVector Way = Forward * MoveInput.Y + FVector(-Forward.Y, Forward.X, 0) * MoveInput.X;
+        FVector Feet = Seat.Entry;
+        if (!WayOut(Way, Feet)) { StandUp(); return false; }
+        bSitting = false;
+        Seat.bRising = true;
+        Seat.From = GetActorLocation();
+        Seat.To = Feet;
+        Seat.FromYaw = GetActorRotation().Yaw;
+        Seat.Yaw = (Feet - Seat.From).Rotation().Yaw;
+        Seat.Time = 0.f;
+        JumpBuffer = 0.f;
     }
-    return true;
-}
-
-bool ASnazPawn::ReadSave(bool bManual)
-{
-    if (!City) return false;
-    USnazBuildSave* Best = nullptr;
-    bool bInvalid = false;
-    for (int32 Slot = 0; Slot < 2; ++Slot)
-    {
-        const FString Name = SnazMotion::Slot(Slot);
-        if (!UGameplayStatics::DoesSaveGameExist(Name, 0)) continue;
-        USnazBuildSave* Snapshot = Cast<USnazBuildSave>(UGameplayStatics::LoadGameFromSlot(Name, 0));
-        if (!ValidSave(Snapshot)) bInvalid = true;
-        else if (!Best || Best->Revision < Snapshot->Revision) Best = Snapshot;
-    }
-    if (!Best)
-    {
-        if (bInvalid) City->Notify(TEXT("Couldn't read the saved blocks. Your current build is unchanged."));
-        else if (bManual) City->Notify(TEXT("No saved blocks yet."));
-        return false;
-    }
-    ClearGhost();
-    ClearPieces();
-    UndoHistory.Reset();
-    RedoHistory.Reset();
-    Revision = Best->Revision;
-    bDirty = false;
-    if (City->FindBlock(Best->Selected)) Selected = Best->Selected;
-    QuarterTurns = Best->QuarterTurns;
-    for (const FSnazPiece& Piece : Best->Pieces) SpawnPiece(Piece);
-    if (Blocked(GetActorLocation())) TeleportToSpot(GetActorLocation());
-    RefreshTarget();
-    if (bInvalid) City->Notify(TEXT("Recovered your blocks from the backup."));
-    else if (bManual) City->Notify(TEXT("Welcome back to your build."));
+    Seat.Time += Dt;
+    const double Length = Seat.bRising ? .15 : .3;
+    const double T = FMath::Clamp(Seat.Time / Length, 0., 1.), Along = T * T * (3. - 2. * T);
+    FVector At = FMath::Lerp(Seat.From, Seat.To, Along);
+    At.Z += (Seat.bRising ? 10. : 26.) * FMath::Sin(UE_DOUBLE_PI * T);
+    SetActorLocationAndRotation(At, FRotator(0,
+        Seat.FromYaw + FMath::FindDeltaAngleDegrees(Seat.FromYaw, Seat.Yaw) * Along, 0));
+    bGrounded = true;
+    bMoving = false;
+    Coyote = .1f;
+    if (Seat.bRising && T >= 1.) Seat.bRising = false;
     return true;
 }

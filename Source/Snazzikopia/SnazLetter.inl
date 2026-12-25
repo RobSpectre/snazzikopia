@@ -1,27 +1,26 @@
+#pragma once
 // A folded envelope for Fleur. All distances are centimetres in the cat's
 // rig, with the upper lip of the flap held at the origin and -X facing out.
+#include "SnazMeshBatch.h"
+#include "ProceduralMeshComponent.h"
+
 namespace SnazLetter
 {
     // The mouth is at (-52.4,0,65.5) in the neutral pose, just below the
     // whisker pads. Use the head joint so every nod carries the paper too.
-    static const FVector Bite(-35.,0.,8.7);
+    inline const FVector Bite(-35.,0.,8.7);
 
-    static void Attach(ASnazCity& City, FSnazRig& Rig, UMaterialInterface* Paint)
+    inline void Attach(ASnazCity& City, FSnazRig& Rig, UMaterialInterface* Paint)
     {
         auto* Head=Rig.Joints.FindRef(TEXT("head"));
         if (!Head) return;
         SnazData::FBatch Paper;
         auto Facet=[&](FVector A,FVector B,FVector C,FColor Ink)
         {
-            const int32 First=Paper.Pos.Num();
+            const int32 First=Paper.Vertices.Num();
             const FVector Normal=FVector::CrossProduct(B-A,C-A).GetSafeNormal();
-            for (const FVector& P : {A,B,C})
-            {
-                Paper.Pos.Add(P);
-                Paper.Normals.Add(Normal);
-                Paper.Colors.Add(Ink);
-                Paper.UV.Emplace(.24,0.);
-            }
+            const FVector Along=(B-A).GetSafeNormal();
+            for (const FVector& P : {A,B,C}) Paper.Emit(P,Normal,Along,Ink,false).UV[0].X=.24f;
             for (int32 I : {0,2,1}) Paper.Indices.Add(First+I);
         };
 
@@ -66,8 +65,7 @@ namespace SnazLetter
         Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
         Mesh->SetCanEverAffectNavigation(false);
         Mesh->SetMaterial(0,Paint);
-        Mesh->CreateMeshSection(0,Paper.Pos,Paper.Indices,Paper.Normals,Paper.UV,
-                                Paper.Colors,TArray<FProcMeshTangent>(),false);
+        SnazMesh::Section(*Mesh,0,Paper);
         // Two leaves meet at the fold. The audience sees the unprinted
         // back of the page. The handwritten face is toward Snazzica.
         SnazData::FBatch Sheet;
@@ -81,15 +79,14 @@ namespace SnazLetter
             Sheet.Box(Leaf);
         }
         Mesh->SetMaterial(1,Paint);
-        Mesh->CreateMeshSection(1,Sheet.Pos,Sheet.Indices,Sheet.Normals,Sheet.UV,
-                                Sheet.Colors,TArray<FProcMeshTangent>(),false);
+        SnazMesh::Section(*Mesh,1,Sheet);
         Mesh->SetMeshSectionVisible(1,false);
         Mesh->RegisterComponent();
         Rig.Joints.Add(TEXT("letter"),Mesh);
         Rig.Pivots.Add(TEXT("letter"),Bite);
     }
 
-    static void Pose(const FSnazRig& Rig,const TArray<FSnazRig>& CastRigs,float T,bool bOpening)
+    inline void Pose(const FSnazRig& Rig,const TArray<FSnazRig>& CastRigs,float T,bool bOpening)
     {
         auto* Mesh=Cast<UProceduralMeshComponent>(Rig.Joints.FindRef(TEXT("letter")));
         if (!Mesh) return;

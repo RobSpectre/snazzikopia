@@ -44,6 +44,8 @@ void FSnazShop::PlaceCounters()
         const FVector Center = SnazShopStations::Counter(I);
         USceneComponent* Stall = City.Prop(SnazShopStations::Model(I), Center);
         const FBox Box(Center - FVector(70,140,0), Center + FVector(70,140,360));
+        // The close-up camera has to know about it before it can move it.
+        City.Blockers.Add({FBox3f(Box), City.Slices.Num()});
         City.Slices.Add({Stall, Box});
         // Same 5 m broad-phase grid and padding as ASnazCity::LoadCity.
         for (int32 X = FMath::FloorToInt32((Box.Min.X-100.)/500.); X <= FMath::FloorToInt32((Box.Max.X+100.)/500.); ++X)
@@ -110,6 +112,15 @@ void FSnazShop::Open(int32 Index, bool bTravel)
     if (Index < 0 || Index > 2) return;
     Park();
     ASnazPawn& Pawn = *Host->Builder;
+    // Switching counters is still the same errand.
+    if (Host->Screen != TEXT("Shop"))
+    {
+        bErrand = bTravel;
+        bWasBuilding = Pawn.bBuilding;
+        bWasFlying = Pawn.bFlying;
+        CameFrom = Pawn.GetActorLocation();
+        Faced = Pawn.GetActorRotation();
+    }
     Pawn.SetBuilding(false);
     Host->bEraser = false;
     if (bTravel)
@@ -123,14 +134,29 @@ void FSnazShop::Open(int32 Index, bool bTravel)
     Host->Refresh();
 }
 
+void FSnazShop::Leave()
+{
+    ASnazPawn& Pawn = *Host->Builder;
+    if (bErrand)
+    {
+        Pawn.TeleportToSpot(CameFrom);
+        Pawn.SetActorRotation(Faced);
+        Pawn.bFlying = bWasFlying;
+    }
+    if (bWasBuilding) Pawn.SetBuilding(true);
+    bErrand = bWasBuilding = bWasFlying = false;
+    Host->Refresh();
+}
+
 void FSnazShop::Select(int32 Item)
 {
     if (!Price(Counter, Item)) return;
     const bool bNew = !Owned(Counter, Item);
     if (!Ledger.Choose(Counter, Item))
     {
-        Feedback = FString::Printf(TEXT("You need %d more credits. Finish a conversation or activity to earn 10."),
-                                   Price(Counter, Item) - Credits());
+        const int32 Short = Price(Counter, Item) - Credits();
+        Feedback = FString::Printf(TEXT("You need %d more credit%s. Finish a conversation or activity to earn 10."),
+                                   Short, Short == 1 ? TEXT("") : TEXT("s"));
         return;
     }
 
@@ -141,6 +167,8 @@ void FSnazShop::Select(int32 Item)
     if (Counter == 0)
     {
         AddMaterial(Item);
+        // Straight back to the wall she was in the middle of, with the new tiles.
+        if (bWasBuilding) Leave();
         Pawn.Select(SnazShopMaterials::Block(Item).Id);
     }
     else if (Counter == 1)
@@ -166,11 +194,11 @@ void FSnazShop::Select(int32 Item)
     }
     else if (Counter != 0) Host->City->Sound(TEXT("select"));
     if (Counter == 2 && !bInSeat)
-        Host->Notify(TEXT("Keys in your bag. Find open ground and press K or R3."));
+        Host->Notify(Host->bGamepad ? TEXT("Keys in your bag. Find open ground and press R3.") : TEXT("Keys in your bag. Find open ground and press K."));
     else
     {
         const TCHAR* Hint = Counter == 0 ? TEXT("Unlimited in Boutique") :
-            Counter == 1 ? TEXT("Outfit on") : TEXT("K or R3 to park");
+            Counter == 1 ? TEXT("Outfit on") : Host->bGamepad ? TEXT("R3 to park") : TEXT("K to park");
         Host->Notify(FString::Printf(TEXT("%s   /   %s"), *Label, Hint));
     }
     Host->SaveDate();
@@ -213,11 +241,11 @@ bool FSnazShop::Action(FName Id, int32 Value)
         if (IsDriving())
         {
             Park();
-            Host->Notify(TEXT("Parked. Press K or R3 to drive again."));
+            Host->Notify(Host->bGamepad ? TEXT("Parked. Press R3 to drive again.") : TEXT("Parked. Press K to drive again."));
         }
         else if (Kart() == INDEX_NONE) Open(2, true);
         else if (!Drive()) Host->Notify(TEXT("Find a little more open ground to drive."));
-        else Host->Notify(FString::Printf(TEXT("%s   /   K or R3 to park"), *ItemName(2, Kart())));
+        else Host->Notify(ItemName(2, Kart()) + (Host->bGamepad ? TEXT("   /   R3 to park") : TEXT("   /   K to park")));
         return true;
     }
     if (Id == TEXT("Talk") && bPlay && !Host->bActivity)
@@ -239,24 +267,8 @@ bool FSnazShop::Action(FName Id, int32 Value)
 
 void FSnazShop::Dress()
 {
-    ASnazCity& City = *Host->City;
-    for (const auto& Piece : Clothes) City.RemoveBlock(Piece.Get());
-    Clothes.Reset();
-    if (Outfit() == INDEX_NONE) return;
-    for (const auto& Rig : City.Rigs)
-    {
-        if (Rig.Kind != TEXT("hero")) continue;
-        for (const auto& Joint : Rig.Joints)
-        {
-            const auto Parts = SnazShopWardrobe::Garment(Outfit(), Joint.Key);
-            if (Parts.IsEmpty()) continue;
-            auto* Piece = City.Prop(Parts, FVector::ZeroVector);
-            Piece->AttachToComponent(Joint.Value, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
-            Piece->SetVisibility(Rig.Base->IsVisible());
-            Clothes.Add(Piece);
-        }
-        break;
-    }
+    for (const auto& Rig : Host->City->Rigs)
+        if (Rig.Kind == TEXT("hero")) SnazShopWardrobe::Wear(Outfit(), Rig);
 }
 
 bool FSnazShop::Drive()
@@ -276,17 +288,11 @@ bool FSnazShop::Drive()
     ASnazCity& City = *Host->City;
     Pawn.CancelMove();
     Pawn.Drive.SetVehicle(SnazStreetVehicles::Prius + Kart());
-    auto* Chassis = City.Prop(SnazShopKarts::Model(Kart()), FVector::ZeroVector);
+    const int32 Kind = SnazStreetVehicles::Prius + Kart();
+    auto* Chassis = SnazStreetVehicles::Build(City, Kind, 0, FVector::ZeroVector);
     Chassis->AttachToComponent(Pawn.GetRootComponent(), FAttachmentTransformRules::SnapToTargetNotIncludingScale);
     Body = Chassis;
-    const auto Tire = SnazShopKarts::Wheel(Kart());
-    for (int32 I=0; I<4; ++I)
-    {
-        auto* Wheel = City.Prop(Tire, SnazShopKarts::Axle(Kart(), I));
-        Wheel->bUseAttachParentBound = true;
-        Wheel->AttachToComponent(Chassis, FAttachmentTransformRules::KeepRelativeTransform);
-        Wheels[I] = Wheel;
-    }
+    for (int32 I=0; I<4; ++I) Wheels[I] = SnazStreetVehicles::BuildWheel(City, Kind, I, *Chassis);
     LastHeading = Pawn.GetActorRotation().Yaw;
     Roll = RearRoll = Steering = 0.;
     return true;

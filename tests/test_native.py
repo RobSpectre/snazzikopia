@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import sys
 import runpy
+import struct
 import unittest
 from unittest.mock import patch, Mock
 import tempfile
@@ -166,6 +167,27 @@ class BuildTests(unittest.TestCase):
                         native.build_game("play",self.engine.parent)
             self.assertEqual(run.call_count,0)
 
+    def test_sculpted_cast_must_match_the_city(self):
+        cast=self.content/"Data/Cast.bin"
+        self.city.write_text(json.dumps({"schema":1,"audio":self.audio,
+            "rigs":[{"joints":[{"id":"head","mesh":"fleur/head"},{"id":"tail","parts":[1]}]}]}))
+        with self.assertRaisesRegex(RuntimeError,"Missing Content/Data/Cast.bin"):
+            native.check_project()
+        def write(name,blob):
+            header=json.dumps({"meshes":[{"id":name,"lods":[{"v":1,"i":3,"vo":0,"io":28}]}]}).encode()
+            cast.write_bytes(struct.pack("<4sII",b"SNZC",1,len(header))+header+bytes(blob))
+        write("fleur/head",40)
+        self.assertEqual(native.check_project(),["jump","music_main","voice_jim"])
+        write("fleur/head",39)
+        with self.assertRaisesRegex(RuntimeError,"cut short"):
+            native.check_project()
+        write("molly/head",40)
+        with self.assertRaisesRegex(RuntimeError,"different bakes. Missing fleur/head"):
+            native.check_project()
+        cast.write_bytes(b"not a cast")
+        with self.assertRaisesRegex(RuntimeError,"Cannot read Content/Data/Cast.bin"):
+            native.check_project()
+
     def test_mixed_case_asset_matches_lowercase_receipt(self):
         self.audio.append("voice_Ada")
         self.city.write_text(json.dumps({"schema":1,"audio":self.audio}))
@@ -209,17 +231,30 @@ class BuildTests(unittest.TestCase):
         objs={}
         class Asset:
             def set_editor_property(self,key,value):setattr(self,key,value)
+            def get_editor_property(self,key):return getattr(self,key)
             def get_path_name(self):return self.path
         class SoundWave(Asset):pass
+        class Texture2D(Asset):pass
         class Task(Asset):
             def get_objects(self):return self.results
         def imported(tasks):
             for task in tasks:
                 path=f"{task.destination_path}/{task.destination_name}"
-                obj=SoundWave()
+                if task.destination_name=="T_SnazNoise":
+                    # An uncompressed TGA carries its size and every pixel.
+                    data=Path(task.filename).read_bytes()
+                    width,height=struct.unpack_from("<HH",data,12)
+                    self.assertEqual(len(data),18+width*height*3)
+                    obj=Texture2D()
+                else:obj=SoundWave()
                 obj.path=path+"."+task.destination_name
                 objs[path]=obj
                 task.results=[obj]
+        def console(world,command):
+            # Snaz.WireOffset in SnazLook.cpp does this inside the editor module.
+            name,path=command.split()
+            self.assertEqual(name,"Snaz.WireOffset")
+            objs[path].always_evaluate_world_position_offset=True
         def create(name,folder,*args):
             obj=Asset();objs[folder+"/"+name]=obj;return obj
         f=Mock()
@@ -229,6 +264,8 @@ class BuildTests(unittest.TestCase):
         f.Material=Asset
         f.AssetImportTask=Task
         f.SoundWave=SoundWave
+        f.Texture2D=Texture2D
+        f.SystemLibrary.execute_console_command.side_effect=console
         f.SoundFactory=Asset
         f.get_editor_subsystem.return_value.does_asset_exist.side_effect=lambda path:path in objs
         f.get_editor_subsystem.return_value.load_asset.side_effect=lambda path:objs[path]
@@ -242,12 +279,22 @@ class BuildTests(unittest.TestCase):
             self.assertEqual(objs["/Game/Generated/music_main"].loading_behavior,f.SoundWaveLoadingBehavior.PRIME_ON_LOAD)
             self.assertFalse(objs["/Game/Generated/jump"].looping)
             self.assertFalse(objs["/Game/Generated/voice_jim"].looping)
-            self.assertIn("/Game/Generated/M_Snaz",objs)
+            for name in ("M_Snaz","M_SnazSnow","M_SnazPuff","T_SnazNoise"):self.assertIn("/Game/Generated/"+name,objs)
+            self.assertTrue(objs["/Game/Generated/M_Snaz"].used_with_instanced_static_meshes)
+            self.assertTrue(objs["/Game/Generated/T_SnazNoise"].never_stream)
             self.assertEqual(json.loads(self.receipt.read_text()),{"token":"ok","waves":sorted(self.audio)})
-            self.assertEqual(m.connect_material_expressions.call_count,5)
-            self.assertEqual(m.connect_material_property.call_count,4)
+            # Eight toy inputs, nine set per piece or actor, one interpolator, three for the snowfall and eight for the steam.
+            self.assertEqual(m.connect_material_expressions.call_count,29)
+            self.assertEqual(m.connect_material_property.call_count,8)
             runpy.run_path(str(REPO/"tools/prepare.py"))
-            self.assertEqual(m.delete_all_material_expressions.call_count,1)
+            self.assertEqual(m.delete_all_material_expressions.call_count,3)
+            self.receipt.unlink()
+            with patch.dict(os.environ,{"SNAZ_ONLY_MATERIAL":"1"}):
+                runpy.run_path(str(REPO/"tools/prepare.py"))
+            self.assertFalse(self.receipt.exists())
+            with patch.object(f.SystemLibrary,"execute_console_command"):
+                with self.assertRaisesRegex(RuntimeError,"Rebuild the editor module"):
+                    runpy.run_path(str(REPO/"tools/prepare.py"))
             m.connect_material_property.return_value=False
             with self.assertRaisesRegex(RuntimeError,"wire material"):
                 runpy.run_path(str(REPO/"tools/prepare.py"))

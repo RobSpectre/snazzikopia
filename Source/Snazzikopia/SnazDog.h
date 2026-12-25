@@ -13,6 +13,10 @@ namespace SnazDog
         double BallX = X, BallY = Y, BallZ = 10.;
         double Hug = 0., Sit = 0., Scratch = 0.;
         bool ToHero = false, Waiting = false;
+        // Out on a walk she gives Snazzica longer before coming over, and a
+        // Calm Ada skips the hug and goes straight to sitting by her leg.
+        double Patience = .4, Rest = 3.2;
+        bool Calm = false;
 
         void Step(double Dt, bool Near, bool Still, bool Reached, bool PetPressed)
         {
@@ -32,7 +36,7 @@ namespace SnazDog
             }
             else if (Mode == Phase::Play)
             {
-                if (Quiet >= .4 && Cooldown == 0.) Enter(Phase::Approach);
+                if (Quiet >= Patience && Cooldown == 0.) Enter(Phase::Approach);
                 else
                 {
                     if (Reached) AtBall = true;
@@ -45,7 +49,7 @@ namespace SnazDog
             }
             else if (Mode == Phase::Approach)
             {
-                if (Reached) Enter(Phase::Embrace);
+                if (Reached) Enter(Calm ? Phase::Ask : Phase::Embrace);
             }
             else if (Mode == Phase::Embrace)
             {
@@ -59,7 +63,7 @@ namespace SnazDog
                     Age = Dt;
                 }
             }
-            else if (Age >= 2.55) Resume(3.2);
+            else if (Age >= 2.55) Resume(Rest);
 
             ToHero = Mode != Phase::Play;
             Waiting = Mode == Phase::Ask;

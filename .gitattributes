@@ -9,3 +9,4 @@
 *.icns binary
 *.mp4 binary
 Content/Data/City.json text eol=lf -diff
+Content/Data/Cast.bin binary
