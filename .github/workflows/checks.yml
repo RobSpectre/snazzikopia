@@ -28,6 +28,24 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
+      - name: Report hosted build capacity
+        shell: python
+        run: |
+          import os, platform, shutil
+          from pathlib import Path
+          import subprocess
+          info = [platform.system(), platform.machine(),
+                  f"{shutil.disk_usage('.').free / 2**30:.1f} GiB free in workspace"]
+          if platform.system() == 'Darwin':
+              info.append(subprocess.check_output(['xcodebuild', '-version'], text=True).splitlines()[0])
+          elif platform.system() == 'Windows':
+              vswhere = Path(os.environ['ProgramFiles(x86)']) / 'Microsoft Visual Studio/Installer/vswhere.exe'
+              if vswhere.exists():
+                  info.append('VS ' + subprocess.check_output([vswhere, '-latest', '-property', 'installationVersion'], text=True).strip())
+          line = 'Hosted capacity - ' + ', '.join(info)
+          print(line)
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as summary:
+              print(line, file=summary)
       - name: Test content, native rules, assets and packaging
         run: python -B tools/ci_check.py
       - name: Verify committed city matches a fresh bake
