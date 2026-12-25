@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import platform
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -143,12 +144,29 @@ def start(run_id, target, sha, launch):
                             f"repos/{REPO}/actions/runners/{runner_id}"], check=True)
 
 
-def remote_command(alias):
-    if not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.@-]*", alias):
-        raise ValueError("Use a trusted SSH alias")
-    return ["ssh", "-T", "-o", "StrictHostKeyChecking=yes", "-o", "BatchMode=yes",
-            "-o", "ForwardAgent=no", "-o", "ConnectTimeout=15", alias,
-            "python snazzikopia/tools/ue_runner.py --receive"]
+def remote_command(alias, via=None, identity=None, portable=False, check=None):
+    """A trusted bridge can use a local identity without forwarding an SSH agent."""
+    for host in [alias] + ([via] if via else []):
+        if not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.@-]*", host):
+            raise ValueError("Use a trusted SSH alias")
+    ssh = ["ssh", "-T", "-o", "StrictHostKeyChecking=yes", "-o", "BatchMode=yes",
+           "-o", "ForwardAgent=no", "-o", "ConnectTimeout=15"]
+    target = ssh.copy()
+    if identity:
+        if not via or not re.fullmatch(r"[a-zA-Z0-9_.-]+", identity) or identity in (".", ".."):
+            raise ValueError("Expected a key filename in the bridge account's .ssh directory")
+        target += ["-o", "IdentitiesOnly=yes", "-i", ".ssh/" + identity]
+    python = r"snazzikopia\python\python.exe" if portable else "python"
+    operation = f"--check {check}" if check else "--receive"
+    target += [alias, f"{python} snazzikopia/tools/ue_runner.py {operation}"]
+    return ssh + [via, shlex.join(target)] if via else target
+
+
+def worker_environment():
+    if platform.system() == "Windows":
+        os.environ.setdefault("UE_ROOT", r"C:\Program Files\Epic Games\UE_5.5")
+        paths = [str(Path(sys.executable).parent), str(ROOT / "git/cmd"), os.environ["PATH"]]
+        os.environ["PATH"] = os.pathsep.join(paths)
 
 
 def main():
@@ -157,10 +175,15 @@ def main():
     parser.add_argument("--dispatch", action="store_true", help="Start a new compact build on main")
     parser.add_argument("--tag", help="Publish a new version with --dispatch")
     parser.add_argument("--ssh", help="Verified SSH alias of a disposable Windows or Mac VM")
+    parser.add_argument("--via", help="SSH alias of a trusted intermediary")
+    parser.add_argument("--via-key", help="Key filename in the intermediary's .ssh folder")
+    parser.add_argument("--portable", action="store_true", help="Use the Windows worker's local Python folder")
     parser.add_argument("--target", choices=("Windows", "Mac"))
     parser.add_argument("--check", choices=("Windows", "Mac"), help="Check a remote worker locally")
     parser.add_argument("--receive", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if args.check or args.receive:
+        worker_environment()
     if args.check:
         import ci_package
         return ci_package.preflight(args.check, os.environ.get("UE_ROOT"))
@@ -170,11 +193,16 @@ def main():
         parser.error("Use a run ID or --dispatch [--tag VERSION]")
     if bool(args.ssh) != bool(args.target):
         parser.error("Use --ssh and --target together for remote workers")
+    if (args.via or args.via_key or args.portable) and not args.ssh:
+        parser.error("SSH routing options require --ssh")
+    if args.portable and args.target != "Windows":
+        parser.error("--portable requires a Windows worker")
     sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     if args.ssh:
-        command = remote_command(args.ssh)
+        route = (args.ssh, args.via, args.via_key, args.portable)
+        command = remote_command(*route)
         if args.dispatch:
-            subprocess.run(command[:-1] + [f"python snazzikopia/tools/ue_runner.py --check {args.target}"],
+            subprocess.run(remote_command(*route, check=args.target),
                            check=True, timeout=60)
             args.run_id = dispatch(args.target, sha, args.tag)
         record = distribution(args.target)

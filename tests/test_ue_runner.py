@@ -91,6 +91,18 @@ class RunnerTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 ue.remote_command(bad)
 
+    def test_bridge_uses_its_own_key_and_checks_both_hosts(self):
+        cmd = ue.remote_command("win", "bridge", "worker", True, "Windows")
+        self.assertIn("bridge", cmd)
+        self.assertEqual(cmd[-1].count("StrictHostKeyChecking=yes"), 1)
+        self.assertIn("ForwardAgent=no", cmd[-1])
+        self.assertIn("-i .ssh/worker", cmd[-1])
+        self.assertIn("--check Windows", cmd[-1])
+        self.assertNotIn("--receive", cmd[-1])
+        for name in ("../x", "-option test", "foo;bar"):
+            with self.assertRaises(ValueError):
+                ue.remote_command("win", "bridge", name)
+
     def test_engine_version_and_platform(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp) / "Engine"

@@ -62,6 +62,8 @@ python snazzikopia/tools/ue_runner.py --check Windows
 
 Provision key-based SSH for the dedicated account. Verify the host fingerprint through a trusted channel and configure a local SSH alias. The helper uses strict host verification and disables agent forwarding. Each remote worker downloads its own runner, checks the package digest and removes the temporary runner directory on exit. The actual game is checked out by Actions at the run SHA. These remote hosts must supply their own isolation.
 
+If an SSH key lives on a trusted Linux bridge, append `--via BRIDGE_ALIAS --via-key KEY_FILENAME` to the controller command. The second SSH client uses the bridge's own `.ssh/KEY_FILENAME`. Verify both host keys first. No private key is copied. For Windows workers with portable tools under the bootstrap checkout, `--portable` uses `snazzikopia\python\python.exe` and adds `snazzikopia\git\cmd` to the worker's process PATH. Configure the embedded Python search path to include `..\tools`. The Windows engine defaults to `C:\Program Files\Epic Games\UE_5.5` if `UE_ROOT` is unset.
+
 ### All platforms in one release
 
 In [Actions → Unreal Shipping](https://github.com/RobSpectre/snazzikopia/actions/workflows/package.yml), run from `main` as the owner and select `All` only when all three hosts are ready. Set a new tag such as `v0.2.0` to publish. Once the checks pass and packaging jobs queue, replace `RUN_ID` below with the same numeric run ID in three terminals. The same commands let you connect to a single queued job or recover from an interrupted dispatch.
